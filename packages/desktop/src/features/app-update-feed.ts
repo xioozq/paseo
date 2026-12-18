@@ -1,7 +1,8 @@
 import { NIGHTLY_RELEASE_TAG } from "@getpaseo/protocol/release-track";
 import type { AppReleaseChannel } from "./app-update-rollout.js";
 
-const REPOSITORY = { owner: "getpaseo", repo: "paseo" } as const;
+// Fork build: updates come from xioozq/paseo so installs keep the local patches.
+const REPOSITORY = { owner: "xioozq", repo: "paseo" } as const;
 
 type AppUpdateFeedProvider =
   | { provider: "github"; owner: string; repo: string }

@@ -15,6 +15,8 @@ function assertInteger(value, label) {
 }
 
 const betaPrereleasePattern = /^beta\.(?<beta>\d+)$/;
+// Fork builds (xioozq/paseo) ship as stable releases tagged like v0.21.6-xioozq.1.
+const forkPrereleasePattern = /^xioozq\.\d+$/;
 const nightlyPrereleasePattern = /^nightly\.(?<date>\d{8})\.(?<build>[1-9]\d*)$/;
 export const NIGHTLY_VERSION_SOURCE = String.raw`\d+\.\d+\.\d+-nightly\.\d{8}\.[1-9]\d*`;
 
@@ -42,8 +44,9 @@ export function parseReleaseVersion(version) {
   const betaMatch = prerelease?.match(betaPrereleasePattern) ?? null;
   const betaNumber = betaMatch?.groups?.beta ? Number.parseInt(betaMatch.groups.beta, 10) : null;
   const nightly = parseNightlyPrerelease(prerelease);
+  const isFork = prerelease !== null && forkPrereleasePattern.test(prerelease);
 
-  if (prerelease !== null && betaNumber === null && nightly === null) {
+  if (prerelease !== null && betaNumber === null && nightly === null && !isFork) {
     throw new Error(
       `Unsupported release version "${version}". Expected beta prerelease versions like 0.1.41-beta.1 or nightly versions like 0.1.41-nightly.20261214.1.`,
     );
@@ -63,7 +66,7 @@ export function parseReleaseVersion(version) {
     patch,
     prerelease,
     baseVersion: `${major}.${minor}.${patch}`,
-    isPrerelease: prerelease !== null,
+    isPrerelease: prerelease !== null && !isFork,
     isBeta: betaNumber !== null,
     betaNumber,
     isNightly: nightly !== null,
