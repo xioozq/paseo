@@ -36,9 +36,27 @@ describe("sidebar view store", () => {
       showBackground: false,
       groupMode: "project",
       hostFilters: [],
+      lastHostTab: null,
       projectFilters: [],
       labelFilter: { labels: [] },
     });
+  });
+
+  it("switches host tabs to exactly one host and remembers it across migration", () => {
+    const store = useSidebarViewStore.getState();
+    store.toggleHostFilter("host-a");
+    store.toggleHostFilter("host-b");
+
+    store.selectHostFilter("host-c");
+
+    expect(useSidebarViewStore.getState().hostFilters).toEqual(["host-c"]);
+    expect(useSidebarViewStore.getState().lastHostTab).toBe("host-c");
+
+    store.reconcileHostFilters(["host-a"]);
+
+    expect(useSidebarViewStore.getState().hostFilters).toEqual([]);
+    expect(useSidebarViewStore.getState().lastHostTab).toBe("host-c");
+    expect(migrateSidebarViewState({ lastHostTab: "host-c" }).lastHostTab).toBe("host-c");
   });
 
   it("toggles multiple hosts into and out of the filter", () => {
@@ -86,6 +104,7 @@ describe("sidebar view store", () => {
         },
       }),
     ).toEqual({
+      lastHostTab: null,
       workspaceSort: "created",
       showBackground: false,
       groupMode: "status",
@@ -102,6 +121,7 @@ describe("sidebar view store", () => {
         hostFilter: "host-a",
       }),
     ).toEqual({
+      lastHostTab: null,
       workspaceSort: "created",
       showBackground: false,
       groupMode: "status",
@@ -118,6 +138,7 @@ describe("sidebar view store", () => {
         hostFilters: ["host-a", "host-b"],
       }),
     ).toEqual({
+      lastHostTab: null,
       workspaceSort: "created",
       showBackground: false,
       groupMode: "status",
@@ -230,6 +251,7 @@ describe("sidebar view store", () => {
         projectFilters: ["project-a", "project-b"],
       }),
     ).toEqual({
+      lastHostTab: null,
       workspaceSort: "created",
       showBackground: false,
       groupMode: "project",
@@ -241,6 +263,7 @@ describe("sidebar view store", () => {
 
   it("never keeps project filters from state the schema rejects", () => {
     expect(migrateSidebarViewState({ projectFilters: "project-a" })).toEqual({
+      lastHostTab: null,
       workspaceSort: "created",
       showBackground: false,
       groupMode: "project",

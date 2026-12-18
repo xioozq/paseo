@@ -70,6 +70,13 @@ interface SidebarViewStoreState {
   setWorkspaceSort: (sort: SidebarSort) => void;
   toggleHostFilter: (serverId: string) => void;
   clearHostFilters: () => void;
+  /**
+   * The phone sidebar's host tab: the one host it last switched to. Kept apart from `hostFilters`
+   * so the tab survives a restart, a host dropping off and coming back, or a reconcile.
+   */
+  lastHostTab: string | null;
+  /** Host tabs: switch to exactly this one host (never adds to a multi-select). */
+  selectHostFilter: (serverId: string) => void;
   focusHost: (serverId: string) => void;
   toggleProjectFilter: (viewKey: string) => void;
   clearProjectFilters: () => void;
@@ -80,6 +87,7 @@ interface SidebarViewStoreState {
 }
 
 interface SidebarViewPersistedState {
+  lastHostTab: string | null;
   groupMode: SidebarGroupMode;
   workspaceSort: SidebarSort;
   showBackground: boolean;
@@ -99,6 +107,7 @@ const SidebarViewPersistedStateSchema = z.object({
   showBackground: z.boolean().optional(),
   groupMode: PersistedSidebarGroupModeSchema.optional(),
   hostFilters: z.array(z.string()).optional(),
+  lastHostTab: z.string().nullable().optional(),
   hostFilter: z.string().nullable().optional(),
   projectFilters: z.array(z.string()).optional(),
   groupModeByServerId: z.record(z.string(), PersistedSidebarGroupModeSchema).optional(),
@@ -140,6 +149,7 @@ export function migrateSidebarViewState(persistedState: unknown): SidebarViewPer
   const result = SidebarViewPersistedStateSchema.safeParse(persistedState);
   if (!result.success) {
     return {
+      lastHostTab: null,
       showBackground: false,
       groupMode: "project",
       workspaceSort: "created",
@@ -153,6 +163,7 @@ export function migrateSidebarViewState(persistedState: unknown): SidebarViewPer
   const legacyGroupMode = readLegacyGroupMode(state);
   if (legacyGroupMode) {
     return {
+      lastHostTab: null,
       showBackground: false,
       groupMode: legacyGroupMode,
       workspaceSort: "created",
@@ -163,6 +174,7 @@ export function migrateSidebarViewState(persistedState: unknown): SidebarViewPer
   }
 
   return {
+    lastHostTab: state.lastHostTab ?? null,
     showBackground: state.showBackground ?? false,
     groupMode: readGroupMode(state.groupMode),
     workspaceSort: state.workspaceSort ?? "created",
@@ -202,6 +214,7 @@ export function createSidebarViewStorage(
 export const useSidebarViewStore = create<SidebarViewStoreState>()(
   persist(
     (set) => ({
+      lastHostTab: null,
       showBackground: false,
       groupMode: "project",
       workspaceSort: "created",
@@ -214,6 +227,7 @@ export const useSidebarViewStore = create<SidebarViewStoreState>()(
       toggleHostFilter: (serverId) =>
         set((state) => ({ hostFilters: toggleFilterEntry(state.hostFilters, serverId) })),
       clearHostFilters: () => set({ hostFilters: [] }),
+      selectHostFilter: (serverId) => set({ hostFilters: [serverId], lastHostTab: serverId }),
       // An explicit navigation target must not be hidden by another host's facets.
       focusHost: (serverId) =>
         set({ hostFilters: [serverId], projectFilters: [], labelFilter: emptyLabelFilter() }),
@@ -259,6 +273,7 @@ export const useSidebarViewStore = create<SidebarViewStoreState>()(
         SidebarViewPersistedStateSchema,
       ),
       partialize: (state) => ({
+        lastHostTab: state.lastHostTab,
         showBackground: state.showBackground ?? false,
         groupMode: state.groupMode,
         workspaceSort: state.workspaceSort,
@@ -273,4 +288,14 @@ export const useSidebarViewStore = create<SidebarViewStoreState>()(
 
 function emptyLabelFilter(): SidebarLabelFilter {
   return { labels: [] };
+}
+
+/**
+ * The one host the sidebar is switched to (the phone host tab), or undefined when it shows
+ * several. Keys the list's per-host scroll memory.
+ */
+export function useActiveHostTab(): string | undefined {
+  return useSidebarViewStore((state) =>
+    state.hostFilters.length === 1 ? state.hostFilters[0] : undefined,
+  );
 }

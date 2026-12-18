@@ -32,6 +32,7 @@ import {
   phoneFloatingControlsInsets,
   type PhoneMoreActions,
 } from "./internal/floating-controls";
+import { PhoneHostTabs } from "./internal/host-tabs";
 import { PhonePluginsGroup } from "./internal/plugins-group";
 
 export type { PhoneMoreActions };
@@ -208,6 +209,7 @@ export const PhoneListTopView = memo(function PhoneListTopView({
           <UsageSidebarItem />
         </View>
       ) : null}
+      {showDisplayMenu ? <PhoneHostTabs /> : null}
       {hasPlugins ? (
         <PhonePluginsGroup items={plugins} ruled={false} onBeforeNavigate={actions.closeSidebar} />
       ) : null}

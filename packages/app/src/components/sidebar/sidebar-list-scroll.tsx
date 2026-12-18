@@ -8,7 +8,14 @@ import {
   type ComponentProps,
   type ReactNode,
 } from "react";
-import { ScrollView, View, type CellRendererProps, type ViewStyle } from "react-native";
+import {
+  ScrollView,
+  View,
+  type CellRendererProps,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  type ViewStyle,
+} from "react-native";
 import { NestableScrollContainer } from "react-native-draggable-flatlist";
 import { StyleSheet } from "react-native-unistyles";
 import { EdgeFade } from "@/components/ui/edge-fade";
@@ -87,6 +94,7 @@ export function SidebarListScroll({
   children,
   testID,
   scrollResetKey,
+  scrollMemoryKey,
 }: {
   /** Scrolls ahead of the rows, edge to edge: it keeps its own horizontal inset. */
   leading?: ReactNode;
@@ -94,6 +102,11 @@ export function SidebarListScroll({
   testID: string;
   /** Incrementing this resets scroll to top without remounting the persistent native scroll host. */
   scrollResetKey?: number;
+  /**
+   * Remembers the scroll offset per key and restores it when the key comes back — the phone host
+   * tabs pass the active host, so each host keeps its own place. In memory only, for this session.
+   */
+  scrollMemoryKey?: string;
 }) {
   const viewportRef = useRef<View>(null);
   const contentRef = useRef<View>(null);
@@ -105,6 +118,26 @@ export function SidebarListScroll({
       scrollRef.current?.scrollTo({ y: 0, animated: false });
     }
   }, [scrollResetKey]);
+  const savedOffsetsRef = useRef(new Map<string, number>());
+  const lastOffsetRef = useRef(0);
+  const memoryKeyRef = useRef(scrollMemoryKey);
+  // Recorded at the end of a drag or fling rather than on every scroll event, so it does not
+  // compete with the nestable container's own onScroll handler.
+  const recordOffset = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    lastOffsetRef.current = event.nativeEvent.contentOffset.y;
+  }, []);
+  useEffect(() => {
+    const previous = memoryKeyRef.current;
+    if (previous === scrollMemoryKey) return;
+    if (previous !== undefined) savedOffsetsRef.current.set(previous, lastOffsetRef.current);
+    memoryKeyRef.current = scrollMemoryKey;
+    const y =
+      scrollMemoryKey === undefined ? 0 : (savedOffsetsRef.current.get(scrollMemoryKey) ?? 0);
+    lastOffsetRef.current = y;
+    // One frame for the new host's rows to lay out; a host still loading clamps to its end.
+    const frame = requestAnimationFrame(() => scrollRef.current?.scrollTo({ y, animated: false }));
+    return () => cancelAnimationFrame(frame);
+  }, [scrollMemoryKey]);
   const bottomInsets = useSidebarListBottomInsets();
   const topScrimHeight = useContext(TopScrimHeightContext);
   const endClearanceStyle = useMemo(() => ({ height: bottomInsets.list }), [bottomInsets.list]);
@@ -151,6 +184,8 @@ export function SidebarListScroll({
           style={styles.viewport}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
+          onScrollEndDrag={recordOffset}
+          onMomentumScrollEnd={recordOffset}
           testID={testID}
         >
           {content}
@@ -161,6 +196,8 @@ export function SidebarListScroll({
           style={[styles.viewport, WEB_VIEWPORT_TOUCH_STYLE]}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
+          onScrollEndDrag={recordOffset}
+          onMomentumScrollEnd={recordOffset}
           testID={testID}
         >
           {content}

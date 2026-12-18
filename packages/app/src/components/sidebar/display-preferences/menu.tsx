@@ -227,7 +227,9 @@ export function SidebarDisplayPreferencesMenu({
   const closeManager = useCallback(() => setManagerOpen(false), []);
 
   const sortChoice = resolveSidebarSort(preferences.grouping, preferences.workspaceSort);
-  const showHostFilter = hosts.length > 1;
+  // On the phone the host tabs above Pinned own the host choice (always one host), so the
+  // multi-select Host page would only fight them.
+  const showHostFilter = hosts.length > 1 && variant !== "capsule";
   // One project is the whole sidebar, so filtering to it is a no-op with a menu row attached.
   const showProjectFilter = allProjects.length > 1;
   // Nothing to filter by means no row at all. The active-filter half is not redundant: the merged

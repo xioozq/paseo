@@ -10,6 +10,7 @@ import { SidebarToastStage } from "@/components/sidebar/sidebar-toast-region";
 import { useSidebarWorkspacePinController } from "@/hooks/use-sidebar-workspace-pin";
 import { registerSidebarVisibleWorkspaceKeysReader } from "@/sidebar-selection";
 import { persistRowReorder, persistSectionReorder, toggleSidebarFold } from "./actions";
+import { useActiveHostTab } from "@/stores/sidebar-view-store";
 import { useSidebarModelStores, useSidebarVisualSnapshot } from "./model-provider";
 import { collectVisibleKeys } from "./projection";
 import { SidebarSectionView, type SidebarSectionCallbacks } from "./sidebar-section";
@@ -42,6 +43,8 @@ export function SidebarWorkspaceList({
 }: SidebarWorkspaceListProps) {
   const stores = useSidebarModelStores();
   const { projection, scrollResetVersion } = useSidebarVisualSnapshot();
+  // Phone host tabs: each host keeps its own scroll position.
+  const activeHostTab = useActiveHostTab();
   const { toasts: toastsEnd } = useSidebarListBottomInsets();
   const toastAreaStyle = useMemo(() => [styles.toastArea, { bottom: toastsEnd }], [toastsEnd]);
   const onToggleWorkspacePin = useSidebarWorkspacePinController();
@@ -110,6 +113,7 @@ export function SidebarWorkspaceList({
             leading={leading}
             testID={projection.scrollTestID}
             scrollResetKey={scrollResetVersion}
+            scrollMemoryKey={activeHostTab}
           >
             {projection.sections.map((section) => (
               <SidebarSectionView key={section.key} section={section} callbacks={callbacks} />
