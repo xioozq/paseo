@@ -101,6 +101,7 @@ import {
   type ClaudeOptions,
   type ClaudeQueryFactory,
 } from "./query.js";
+import { withClaudePromptCacheTtlDefault } from "./prompt-cache-ttl.js";
 import {
   findSteeredMessageParent,
   realClaudeRewindSdk,
@@ -4589,7 +4590,7 @@ class ClaudeAgentSession implements AgentSession {
   }
 
   private buildSdkEnv() {
-    return createProviderEnv({
+    const env = createProviderEnv({
       baseEnv: process.env,
       runtimeSettings: this.runtimeSettings,
       overlays: [
@@ -4599,6 +4600,8 @@ class ClaudeAgentSession implements AgentSession {
         { CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: "1" },
       ],
     });
+    // Idle compaction runs before a one-hour cache expires, so ask for that cache by default.
+    return withClaudePromptCacheTtlDefault(env);
   }
 
   private async buildOptions(

@@ -8118,6 +8118,37 @@ test("runAgent persists finished attention and idle status without an external s
   expect(persisted?.attentionTimestamp).toEqual(expect.any(String));
 });
 
+test("an idle compaction turn finishes without raising attention", async () => {
+  const workdir = mkdtempSync(join(tmpdir(), "agent-manager-idle-compaction-attention-"));
+  const storage = new AgentStorage(join(workdir, "agents"), logger);
+  const manager = new AgentManager({
+    clients: { codex: new TestAgentClient() },
+    registry: storage,
+    logger,
+  });
+  try {
+    const snapshot = await manager.createAgent({ provider: "codex", cwd: workdir }, undefined, {
+      workspaceId: undefined,
+    });
+    expect(manager.isIdleForCompaction(snapshot.id)).toBe(true);
+
+    manager.suppressNextFinishedAttention(snapshot.id);
+    await manager.runAgent(snapshot.id, "/compact");
+    expect(manager.getAgent(snapshot.id)?.attention.requiresAttention).toBe(false);
+
+    // The suppression covers one turn only.
+    await manager.runAgent(snapshot.id, "say hello");
+    expect(manager.getAgent(snapshot.id)?.attention).toMatchObject({
+      requiresAttention: true,
+      attentionReason: "finished",
+    });
+    await manager.closeAgent(snapshot.id);
+  } finally {
+    await storage.flush();
+    rmSync(workdir, { recursive: true, force: true });
+  }
+});
+
 test("archiveSnapshot clears persisted attention and normalizes running status", async () => {
   const workdir = mkdtempSync(join(tmpdir(), "agent-manager-archive-attention-"));
   const storagePath = join(workdir, "agents");

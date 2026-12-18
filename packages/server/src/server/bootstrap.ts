@@ -2,6 +2,11 @@ import { createRealpathAwarePathMatcher } from "../utils/path.js";
 import { unarchiveWorkspaceAgents } from "./workspace-archive-service.js";
 import { createRestartRecovery } from "./agent/restart-recovery/index.js";
 import { sendPromptToAgent, unarchiveAgentState } from "./agent/agent-prompt.js";
+import {
+  IDLE_COMPACTION_PROMPT,
+  IdleCompactionScheduler,
+  toIdleCompactionAgent,
+} from "./agent/idle-compaction.js";
 import { createChangeRequestWatches } from "./agent/change-request-watches/index.js";
 import { createIdleRuntimeCleanup } from "./agent/idle-runtime-cleanup/index.js";
 import {
@@ -1221,6 +1226,44 @@ async function assemblePaseoDaemon({
   const unsubscribeObservedUsage = agentManager.onUsageObserved((agentId, observation) =>
     pluginRuntime.observeUsage(agentId, observation),
   );
+  const idleCompaction = new IdleCompactionScheduler({
+    logger,
+    getAgent: (agentId) => {
+      const agent = agentManager.getAgent(agentId);
+      return agent ? toIdleCompactionAgent(agent) : null;
+    },
+    isIdle: (agentId) =>
+      agentManager.isIdleForCompaction(agentId) &&
+      !(wsServer?.agentMessages.hasPending(agentId) ?? false),
+    isArchived: async (agentId) => Boolean((await agentStorage.get(agentId))?.archivedAt),
+    compact: async (agentId) => {
+      if (!wsServer) throw new Error("Daemon is not accepting agent messages");
+      agentManager.suppressNextFinishedAttention(agentId);
+      try {
+        const result = await sendPromptToAgent({
+          agentMessages: wsServer.agentMessages,
+          agentId,
+          prompt: IDLE_COMPACTION_PROMPT,
+          agentManager,
+          agentStorage,
+          logger,
+          idleOnly: true,
+          unarchive: false,
+        });
+        if (result.disposition === "turn_started") await result.started;
+      } catch (error) {
+        agentManager.cancelFinishedAttentionSuppression(agentId);
+        throw error;
+      }
+    },
+  });
+  const unsubscribeIdleCompaction = agentManager.subscribe((event) => {
+    if (event.type === "agent_removed") {
+      idleCompaction.handleAgentRemoved(event.agentId);
+    } else if (event.type === "agent_state") {
+      idleCompaction.handleAgentState(toIdleCompactionAgent(event.agent));
+    }
+  });
 
   const detachAgentStoragePersistence = attachAgentStoragePersistence(
     logger,
@@ -2428,6 +2471,8 @@ async function assemblePaseoDaemon({
       await tunnelManager.closeAll().catch(() => undefined);
       unsubscribeObservedUsage();
       unsubscribeRunningAgentInvalidation();
+      unsubscribeIdleCompaction();
+      idleCompaction.dispose();
       runningAgentCwdById.clear();
       await pluginRuntime.stopAllPlugins().catch(() => undefined);
       await agentProviderRuntime.shutdown().catch(() => undefined);
@@ -2462,6 +2507,8 @@ async function assemblePaseoDaemon({
       unsubscribePluginProviders();
       unsubscribeObservedUsage();
       unsubscribeRunningAgentInvalidation();
+      unsubscribeIdleCompaction();
+      idleCompaction.dispose();
       runningAgentCwdById.clear();
       unsubscribeServiceTunnelStatus();
       // Stop outside apps before agents close, so no tool call starts work mid-shutdown.

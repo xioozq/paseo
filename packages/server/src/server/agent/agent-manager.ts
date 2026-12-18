@@ -1406,6 +1406,8 @@ export class AgentManager {
   private readonly idFactory: () => string;
   private readonly registry?: AgentStorage;
   private readonly previousStatuses = new Map<string, AgentLifecycleStatus>();
+  /** Agents whose next finished turn is a daemon-started idle compaction nobody needs to read. */
+  private readonly silentFinishAgentIds = new Set<string>();
   private readonly backgroundTasks = new Set<Promise<void>>();
   private readonly agentRegistrationTasks = new Set<Promise<void>>();
   private readonly inFlightAgentCloses = new Map<string, Promise<void>>();
@@ -1706,6 +1708,31 @@ export class AgentManager {
       "Deferring stale plugin session reopen while background work is active",
     );
     return false;
+  }
+
+  /**
+   * True when idle compaction may start a turn now: the agent is idle with no run, claimed turn,
+   * pending permission, counted wait, background work or running provider subagent.
+   */
+  isIdleForCompaction(agentId: string): boolean {
+    const agent = this.getAgent(agentId);
+    if (!agent || agent.lifecycle !== "idle" || agent.pendingTurnClaim !== null) return false;
+    if (this.hasInFlightRun(agentId) || agent.pendingPermissions.size > 0) return false;
+    if (this.getAgentWaitingOn(agentId) > 0) return false;
+    const backgroundWorkItemCount = this.backgroundWork
+      .list(agentId)
+      .filter((item) => !isDaemonBackgroundWorkItem(item)).length;
+    const runningSubagentCount = this.runningProviderSubagents.get(agentId)?.size ?? 0;
+    return backgroundWorkItemCount === 0 && runningSubagentCount === 0;
+  }
+
+  /** The next finished turn of this agent raises no "finished" attention (idle compaction). */
+  suppressNextFinishedAttention(agentId: string): void {
+    this.silentFinishAgentIds.add(agentId);
+  }
+
+  cancelFinishedAttentionSuppression(agentId: string): void {
+    this.silentFinishAgentIds.delete(agentId);
   }
 
   getPluginTools(agentId: string): readonly AttachedAgentTool[] {
@@ -7574,6 +7601,7 @@ export class AgentManager {
     this.agents.delete(agent.id);
     this.timeline.forgetResidentSizes(agent.id);
     this.previousStatuses.delete(agent.id);
+    this.silentFinishAgentIds.delete(agent.id);
     if (agent.unsubscribeSession) {
       agent.unsubscribeSession();
       agent.unsubscribeSession = null;
@@ -8998,6 +9026,17 @@ export class AgentManager {
 
     // Track the new status
     this.previousStatuses.set(agent.id, currentStatus);
+
+    // A daemon-started idle compaction ends without a "finished" notification. Any end of the
+    // turn spends the suppression, so a later turn notifies as usual.
+    if (
+      previousStatus === "running" &&
+      currentStatus !== "running" &&
+      this.silentFinishAgentIds.delete(agent.id) &&
+      currentStatus === "idle"
+    ) {
+      return;
+    }
 
     if (!raisesAttention(agent)) {
       return;

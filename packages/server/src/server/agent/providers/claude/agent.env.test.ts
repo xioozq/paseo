@@ -6,6 +6,7 @@ import { createTestLogger } from "../../../../test-utils/test-logger.js";
 import type { AgentLaunchContext } from "../../agent-sdk-types.js";
 import { ClaudeAgentClient } from "./agent.js";
 import { claudeQuery, type ClaudeQueryInput } from "./query.js";
+import { withClaudePromptCacheTtlDefault } from "./prompt-cache-ttl.js";
 
 function createQueryMock(events: unknown[]): Query {
   let index = 0;
@@ -278,5 +279,23 @@ describe("Claude SDK env", () => {
       await session.close();
       expect(session.usageSession?.()).toBeNull();
     }
+  });
+});
+
+describe("Claude prompt cache TTL default", () => {
+  test("asks for the one-hour cache when the user chose nothing", () => {
+    expect(withClaudePromptCacheTtlDefault({ PATH: "/bin" })).toEqual({
+      PATH: "/bin",
+      CLAUDE_CODE_PROMPT_CACHE_TTL: "1h",
+    });
+  });
+
+  test.each([
+    { CLAUDE_CODE_PROMPT_CACHE_TTL: "5m" },
+    { FORCE_PROMPT_CACHING_5M: "1" },
+    { ENABLE_PROMPT_CACHING_1H: "1" },
+    { DISABLE_PROMPT_CACHING: "1" },
+  ])("keeps the user's own cache choice %o", (env) => {
+    expect(withClaudePromptCacheTtlDefault(env)).toEqual(env);
   });
 });
