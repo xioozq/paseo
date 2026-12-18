@@ -278,11 +278,10 @@ const userMessageStylesheet = StyleSheet.create((theme) => ({
     marginBottom: theme.spacing[4],
   },
   bubble: {
-    backgroundColor: theme.colors.surface3,
-    borderRadius: theme.borderRadius["2xl"],
-    borderTopRightRadius: theme.borderRadius.sm,
+    backgroundColor: theme.colors.surface0 === "#ffffff" ? "#ebf2fc" : theme.colors.surface3,
+    borderRadius: 20,
     paddingHorizontal: theme.spacing[4],
-    paddingVertical: theme.spacing[4],
+    paddingVertical: 10,
     minWidth: 0,
     flexShrink: 1,
   },
@@ -296,13 +295,15 @@ const userMessageStylesheet = StyleSheet.create((theme) => ({
   },
   text: {
     color: theme.colors.foreground,
-    fontSize: theme.fontSize.content,
+    fontSize: isWeb ? theme.fontSize.content : theme.fontSize.content + 2,
     ...(isWeb
       ? {
           lineHeight: Math.round(theme.fontSize.content * 1.4),
           overflowWrap: "anywhere" as const,
         }
-      : {}),
+      : {
+          lineHeight: Math.round((theme.fontSize.content + 2) * 1.45),
+        }),
   },
   attachmentPreviewContainer: {
     flexDirection: "row",
@@ -1098,8 +1099,8 @@ const speakMessageStylesheet = StyleSheet.create((theme) => ({
   },
   text: {
     fontFamily: theme.fontFamily.ui,
-    fontSize: theme.fontSize.content,
-    lineHeight: Math.round(theme.fontSize.content * 1.4),
+    fontSize: isWeb ? theme.fontSize.content : theme.fontSize.content + 2,
+    lineHeight: Math.round((isWeb ? theme.fontSize.content : theme.fontSize.content + 2) * (isWeb ? 1.4 : 1.48)),
     color: theme.colors.foreground,
   },
 }));

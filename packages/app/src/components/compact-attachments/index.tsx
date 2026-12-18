@@ -7,6 +7,7 @@ import type { ComboboxDesktopPlacement } from "@/components/ui/combobox";
 import type { AttachmentMetadata } from "@/attachments/types";
 import { CHIP_HEIGHT } from "./chip";
 import { AttachmentChips } from "./chips";
+import { AttachmentImageCards } from "./image-cards";
 import { describeKinds } from "./kinds";
 import { AttachmentListHost } from "./list-host";
 import { AttachmentSummary } from "./summary";
@@ -68,16 +69,33 @@ export function CompactAttachments({
     [closeInspected],
   );
 
+  const imageEntries = useMemo(
+    () => entries.filter((entry) => entry.lead.type === "image"),
+    [entries],
+  );
+  const otherEntries = useMemo(
+    () => entries.filter((entry) => entry.lead.type !== "image"),
+    [entries],
+  );
+
   if (entries.length === 0) return null;
   return (
-    <>
-      {entries.length === 1 ? (
+    <View style={imageEntries.length > 0 && otherEntries.length > 0 ? styles.stack : undefined}>
+      {imageEntries.length > 0 ? (
+        <AttachmentImageCards
+          entries={imageEntries}
+          disabled={disabled}
+          availableWidth={availableWidth}
+          onOpen={openChip}
+        />
+      ) : null}
+      {otherEntries.length === 1 ? (
         <AttachmentLine availableWidth={availableWidth} lineRef={lineRef}>
-          <AttachmentChips entries={entries} disabled={disabled} onOpen={openChip} />
+          <AttachmentChips entries={otherEntries} disabled={disabled} onOpen={openChip} />
         </AttachmentLine>
-      ) : (
+      ) : otherEntries.length > 1 ? (
         <SeveralAttachments
-          entries={entries}
+          entries={otherEntries}
           disabled={disabled}
           availableWidth={availableWidth}
           lineRef={lineRef}
@@ -85,7 +103,7 @@ export function CompactAttachments({
           onOpenChip={openChip}
           onViewImage={setViewedImage}
         />
-      )}
+      ) : null}
       <AttachmentListHost
         visible={inspected !== null}
         onClose={closeInspected}
@@ -97,7 +115,7 @@ export function CompactAttachments({
         placement={listPlacement}
       />
       <AttachmentLightbox source={viewedImageSource} onClose={closeViewer} />
-    </>
+    </View>
   );
 }
 
@@ -248,6 +266,7 @@ const styles = StyleSheet.create(() => {
     flexDirection: "row",
   } as const;
   return {
+    stack: { gap: 8 },
     line: { ...line, alignSelf: "stretch" },
     lineHugs: { ...line, alignSelf: "flex-start" },
     clipped: { overflow: "hidden" },

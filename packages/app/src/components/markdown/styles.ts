@@ -13,13 +13,14 @@ export function createMarkdownStyles(
     blockGap,
   }: { compact?: boolean; muted?: boolean; blockGap: number },
 ): { markdownStyle: MarkdownStyle; selectionColor: string; containerStyle?: typeof WEB_CONTAINER } {
-  const fontSize = compact ? theme.fontSize.base : theme.fontSize.content;
+  const baseSize = compact ? theme.fontSize.base : theme.fontSize.content;
+  const fontSize = isWeb ? baseSize : baseSize + (compact ? 1 : 2);
   // Every block is followed by the same gap; the library drops it after the last block.
   const block = { marginTop: 0, marginBottom: blockGap };
   const paragraph = {
     fontSize,
     fontFamily: theme.fontFamily.ui,
-    lineHeight: Math.round(fontSize * 1.4),
+    lineHeight: Math.round(fontSize * (isWeb ? 1.4 : 1.48)),
     color: muted ? theme.colors.foregroundMuted : theme.colors.foreground,
     ...block,
   };

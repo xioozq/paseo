@@ -2511,7 +2511,7 @@ const styles = StyleSheet.create((theme: Theme) => ({
     flexShrink: 1,
     flexDirection: "column",
     gap: theme.spacing[3],
-    backgroundColor: theme.colors.surface1,
+    backgroundColor: theme.colors.surface0 === "#ffffff" ? theme.colors.surface0 : theme.colors.surface1,
     borderWidth: theme.borderWidth[1],
     borderColor: theme.colors.border,
     borderRadius: COMPOSER_CORNER_RADIUS,
@@ -2520,7 +2520,11 @@ const styles = StyleSheet.create((theme: Theme) => ({
     paddingHorizontal: COMPOSER_PADDING_HORIZONTAL,
     ...(isWeb
       ? {
-          transitionProperty: "border-color",
+          boxShadow:
+            theme.colors.surface0 === "#ffffff"
+              ? "0 2px 14px rgba(0, 0, 0, 0.045)"
+              : "0 2px 14px rgba(0, 0, 0, 0.18)",
+          transitionProperty: "border-color, box-shadow",
           transitionDuration: "200ms",
           transitionTimingFunction: "ease-in-out",
         }
@@ -2576,7 +2580,7 @@ const styles = StyleSheet.create((theme: Theme) => ({
     flexShrink: 1,
     width: "100%",
     color: theme.colors.foreground,
-    fontSize: theme.fontSize.content,
+    fontSize: isWeb ? theme.fontSize.content : theme.fontSize.content + 1,
     fontWeight: theme.fontWeight.normal,
     // No lineHeight on native. React Native applies it as a span over the text, and an
     // empty trailing line is laid out from the font's own metrics on some devices, so
