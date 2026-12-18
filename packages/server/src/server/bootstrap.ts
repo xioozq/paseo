@@ -3,7 +3,7 @@ import { unarchiveWorkspaceAgents } from "./workspace-archive-service.js";
 import { createRestartRecovery } from "./agent/restart-recovery/index.js";
 import { sendPromptToAgent, unarchiveAgentState } from "./agent/agent-prompt.js";
 import {
-  IDLE_COMPACTION_PROMPT,
+  DEFERRED_PERMISSION_MESSAGE,
   IdleCompactionScheduler,
   toIdleCompactionAgent,
 } from "./agent/idle-compaction.js";
@@ -1236,14 +1236,14 @@ async function assemblePaseoDaemon({
       agentManager.isIdleForCompaction(agentId) &&
       !(wsServer?.agentMessages.hasPending(agentId) ?? false),
     isArchived: async (agentId) => Boolean((await agentStorage.get(agentId))?.archivedAt),
-    compact: async (agentId) => {
+    compact: async (agentId, prompt) => {
       if (!wsServer) throw new Error("Daemon is not accepting agent messages");
       agentManager.suppressNextFinishedAttention(agentId);
       try {
         const result = await sendPromptToAgent({
           agentMessages: wsServer.agentMessages,
           agentId,
-          prompt: IDLE_COMPACTION_PROMPT,
+          prompt,
           agentManager,
           agentStorage,
           logger,
@@ -1254,6 +1254,14 @@ async function assemblePaseoDaemon({
       } catch (error) {
         agentManager.cancelFinishedAttentionSuppression(agentId);
         throw error;
+      }
+    },
+    deferPermissions: async (agentId, requestIds) => {
+      for (const requestId of requestIds) {
+        await agentManager.respondToPermission(agentId, requestId, {
+          behavior: "deny",
+          message: DEFERRED_PERMISSION_MESSAGE,
+        });
       }
     },
   });

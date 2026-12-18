@@ -56,6 +56,12 @@ import {
 import { AgentTurnBusyError, sendPreparedPromptToAgent, startAgentRun } from "./agent-prompt.js";
 import { StaleProviderSessionError } from "./stale-provider-session-error.js";
 import {
+  DEFERRED_PERMISSION_COMPACTION_PROMPT,
+  DEFERRED_PERMISSION_MESSAGE,
+  IdleCompactionScheduler,
+  toIdleCompactionAgent,
+} from "./idle-compaction.js";
+import {
   ensureAgentLoaded,
   ensureUnarchivedAgentLoaded,
   loadAgentHistory,
@@ -8144,6 +8150,111 @@ test("an idle compaction turn finishes without raising attention", async () => {
     });
     await manager.closeAgent(snapshot.id);
   } finally {
+    await storage.flush();
+    rmSync(workdir, { recursive: true, force: true });
+  }
+});
+
+test("idle compaction defers a waiting permission prompt, then compacts", async () => {
+  const workdir = mkdtempSync(join(tmpdir(), "agent-manager-idle-compaction-permission-"));
+  const storage = new AgentStorage(join(workdir, "agents"), logger);
+  const responses: AgentPermissionResponse[] = [];
+  class PermissionSession extends TestAgentSession {
+    private turnId: string | null = null;
+    override async startTurn(): Promise<{ turnId: string }> {
+      const turnId = "turn-perm-defer";
+      this.turnId = turnId;
+      setTimeout(() => {
+        this.pushEvent({ type: "turn_started", provider: this.provider, turnId });
+        this.pushEvent({
+          type: "permission_requested",
+          provider: this.provider,
+          request: { id: "perm-1", provider: this.provider, kind: "tool", name: "Bash" },
+          turnId,
+        });
+      }, 0);
+      return { turnId };
+    }
+    override async respondToPermission(
+      requestId: string,
+      response: AgentPermissionResponse,
+    ): Promise<void> {
+      responses.push(response);
+      const turnId = this.turnId!;
+      setTimeout(() => {
+        this.pushEvent({
+          type: "permission_resolved",
+          provider: this.provider,
+          requestId,
+          resolution: response,
+          turnId,
+        });
+        this.pushEvent({ type: "turn_completed", provider: this.provider, turnId });
+      }, 0);
+    }
+  }
+  class PermissionClient extends TestAgentClient {
+    override async createSession(config: AgentSessionConfig): Promise<AgentSession> {
+      return new PermissionSession(config);
+    }
+  }
+  const attentionReasons: string[] = [];
+  const manager = new AgentManager({
+    clients: { codex: new PermissionClient() },
+    registry: storage,
+    logger,
+    onAgentAttention: ({ reason }) => attentionReasons.push(reason),
+  });
+  // The scheduler only compacts Claude agents; the test session stands in for one.
+  const asClaude = (agent: ManagedAgent) => ({
+    ...toIdleCompactionAgent(agent),
+    provider: "claude",
+    contextWindowUsedTokens: 150_000,
+  });
+  const compact = vi.fn(async (_agentId: string, _prompt: string) => undefined);
+  const scheduler = new IdleCompactionScheduler({
+    logger,
+    getAgent: (agentId) => {
+      const agent = manager.getAgent(agentId);
+      return agent ? asClaude(agent) : null;
+    },
+    isIdle: (agentId) => manager.isIdleForCompaction(agentId),
+    isArchived: async () => false,
+    compact,
+    deferPermissions: async (agentId, requestIds) => {
+      for (const requestId of requestIds) {
+        await manager.respondToPermission(agentId, requestId, {
+          behavior: "deny",
+          message: DEFERRED_PERMISSION_MESSAGE,
+        });
+      }
+    },
+    permissionDeferDelayMs: 20,
+  });
+  const unsubscribe = manager.subscribe((event) => {
+    if (event.type === "agent_state") scheduler.handleAgentState(asClaude(event.agent));
+  });
+  try {
+    const agent = await manager.createAgent({ provider: "codex", cwd: workdir }, undefined, {
+      workspaceId: undefined,
+    });
+    const stream = manager.streamAgent(agent.id, "run the migration");
+    await stream.next(); // turn_started
+    await stream.next(); // permission_requested
+
+    await vi.waitFor(() =>
+      expect(compact).toHaveBeenCalledWith(agent.id, DEFERRED_PERMISSION_COMPACTION_PROMPT),
+    );
+    expect(responses).toEqual([{ behavior: "deny", message: DEFERRED_PERMISSION_MESSAGE }]);
+    // The deferred turn ends like any other, so the user hears about it.
+    expect(attentionReasons).toContain("finished");
+    while (!(await stream.next()).done) {
+      // drain
+    }
+    await manager.closeAgent(agent.id);
+  } finally {
+    unsubscribe();
+    scheduler.dispose();
     await storage.flush();
     rmSync(workdir, { recursive: true, force: true });
   }
