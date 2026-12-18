@@ -133,6 +133,7 @@ import { buildProviderCommand } from "@/utils/provider-command-templates";
 import { useDaemonConfig } from "@/hooks/use-daemon-config";
 import { generateDraftId } from "@/stores/draft-keys";
 import { useOpenAgentTabLabels } from "@/subagents/use-open-agent-tab-labels";
+import { resolveCloseAgentTabPolicy } from "@/subagents/policies";
 import { WorkspaceTabPresentationResolver } from "@/screens/workspace/workspace-tab-presentation";
 import {
   useWorkspaceTabRename,
@@ -2194,6 +2195,23 @@ function WorkspaceScreenContent({
     [activeTabId, commands],
   );
 
+  // Local patch: a main (top-level) agent tab is archived when its tab closes, so the
+  // close shortcuts leave it alone. Close it from the tab's right-click menu instead.
+  const isMainAgentTab = useCallback(
+    (descriptor: WorkspaceTabDescriptor | null | undefined): boolean => {
+      if (descriptor?.target.kind !== "agent") return false;
+      const agent =
+        useSessionStore.getState().sessions[normalizedServerId]?.agents?.get(
+          descriptor.target.agentId,
+        ) ?? null;
+      return resolveCloseAgentTabPolicy(agent).kind === "archive-on-close";
+    },
+    [normalizedServerId],
+  );
+  const showMainAgentCloseBlocked = useCallback(() => {
+    toast.show("主 agent 不能用快捷键关闭，请在标签上右键选择关闭", { variant: "warning" });
+  }, [toast]);
+
   const handleWorkspaceTabAction = useCallback(
     (invocation: ActionInvocation): void | ActionDeclined => {
       switch (invocation.actionId) {
@@ -2204,6 +2222,10 @@ function WorkspaceScreenContent({
           commands.tabs.openNewTab({ paneId: focusedPaneTabState.pane?.id });
           return;
         case "paseo/workspace.tab.close-current":
+          if (isMainAgentTab(activeTab?.descriptor)) {
+            showMainAgentCloseBlocked();
+            return;
+          }
           if (activeTabId) {
             void commands.tabs.close(activeTabId);
           }
@@ -2234,7 +2256,16 @@ function WorkspaceScreenContent({
           return DECLINED;
       }
     },
-    [activeTabId, commands, handleCreateTerminal, focusedPaneTabState.pane?.id, tabs],
+    [
+      activeTab?.descriptor,
+      activeTabId,
+      commands,
+      handleCreateTerminal,
+      focusedPaneTabState.pane?.id,
+      isMainAgentTab,
+      showMainAgentCloseBlocked,
+      tabs,
+    ],
   );
 
   const handleWorkspaceDirectTargetAction = useCallback(
@@ -2349,13 +2380,24 @@ function WorkspaceScreenContent({
       }
 
       if (invocation.actionId === "paseo/workspace.pane.close") {
+        if (focusedPaneTabState.tabs.some((tab) => isMainAgentTab(tab.descriptor))) {
+          showMainAgentCloseBlocked();
+          return;
+        }
         void commands.panes.close(focusedPane.id);
         return;
       }
 
       return DECLINED;
     },
-    [commands, focusedPaneTabState.pane, toggleFocusMode],
+    [
+      commands,
+      focusedPaneTabState.pane,
+      focusedPaneTabState.tabs,
+      isMainAgentTab,
+      showMainAgentCloseBlocked,
+      toggleFocusMode,
+    ],
   );
 
   // Shared by every handler below: these actions only exist on a focused workspace route.
