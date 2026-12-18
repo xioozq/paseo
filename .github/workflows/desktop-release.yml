@@ -212,6 +212,17 @@ jobs:
           build_args=(-- --publish never --mac --${{ matrix.electron_arch }})
           build_args+=("-c.publish.releaseType=$RELEASE_TYPE")
           build_args+=("-c.publish.channel=$RELEASE_CHANNEL")
+          # Fork builds have no Apple signing secrets. An empty CSC_LINK makes
+          # electron-builder treat the working directory as the certificate
+          # ("... not a file"), so drop the empty values and ad-hoc sign instead.
+          if [ -z "${CSC_LINK:-}" ]; then
+            echo "No Apple certificate configured: building an ad-hoc signed, un-notarized app."
+            unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+            build_args+=("-c.mac.identity=-")
+            build_args+=("-c.mac.hardenedRuntime=false")
+            build_args+=("-c.mac.notarize=false")
+          fi
           npm run build:desktop "${build_args[@]}"
 
       - name: Upload packaged smoke diagnostics
