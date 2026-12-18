@@ -14,7 +14,7 @@ import type { AgentLifecycleStatus } from "@getpaseo/protocol/agent-lifecycle";
 export const IDLE_COMPACTION_DELAY_MS = 50 * 60_000;
 /** Below this many context tokens, compaction saves too little to be worth a turn. */
 export const IDLE_COMPACTION_MIN_CONTEXT_TOKENS = 100_000;
-/** How often to look again while the agent is idle but still has work running. */
+/** How often to look again while a permission prompt or a queued message holds the agent. */
 export const IDLE_COMPACTION_RETRY_MS = 2 * 60_000;
 /** Past this point after the turn ended, the cache is about to expire and compaction stops trying. */
 export const IDLE_COMPACTION_DEADLINE_MS = 58 * 60_000;
@@ -35,7 +35,7 @@ export interface IdleCompactionAgent {
 export interface IdleCompactionSchedulerOptions {
   logger: Logger;
   getAgent(agentId: string): IdleCompactionAgent | null;
-  /** True when nothing runs, waits on permission or waits in the agent's queue. */
+  /** True when no turn, permission prompt, subagent or queued message is pending (background work is fine). */
   isIdle(agentId: string): boolean;
   isArchived(agentId: string): Promise<boolean>;
   /** Starts the compaction turn; resolves once it is dispatched. */
@@ -149,7 +149,7 @@ export class IdleCompactionScheduler {
     if (contextTokens < this.minContextTokens) return;
 
     if (!this.options.isIdle(agentId)) {
-      // Background work or a queued message: look again while the cache is still warm.
+      // A permission prompt or a queued message: look again while the cache is still warm.
       const elapsed = this.now() - turnEndedAt;
       if (elapsed + this.retryMs <= this.deadlineMs) {
         this.arm(agentId, turnEndedAt, this.retryMs);

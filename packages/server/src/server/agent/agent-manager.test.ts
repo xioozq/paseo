@@ -17935,6 +17935,41 @@ test("folds provider background work and clears it when the agent closes", async
   expect(manager.getAgentBackgroundWorkSummary(snapshot.id)).toBeUndefined();
 });
 
+test("a running dev server does not keep an idle agent from compacting", async () => {
+  const workdir = mkdtempSync(join(tmpdir(), "agent-manager-idle-compaction-background-"));
+  const storage = new AgentStorage(join(workdir, "agents"), logger);
+  let activeSession: TestAgentSession | null = null;
+  class BackgroundWorkClient extends TestAgentClient {
+    override async createSession(config: AgentSessionConfig): Promise<AgentSession> {
+      activeSession = new TestAgentSession(config);
+      return activeSession;
+    }
+  }
+  const manager = new AgentManager({
+    clients: { codex: new BackgroundWorkClient() },
+    registry: storage,
+    logger,
+  });
+  try {
+    const snapshot = await manager.createAgent({ provider: "codex", cwd: workdir }, undefined, {
+      workspaceId: undefined,
+    });
+    activeSession?.pushEvent({
+      type: "background_work",
+      provider: "codex",
+      items: [{ id: "bash-1", kind: "shell", description: "npm run dev" }],
+    });
+    await vi.waitFor(() =>
+      expect(manager.getAgentBackgroundWorkSummary(snapshot.id)).toEqual({ count: 1 }),
+    );
+    expect(manager.isIdleForCompaction(snapshot.id)).toBe(true);
+    await manager.closeAgent(snapshot.id);
+  } finally {
+    await storage.flush();
+    rmSync(workdir, { recursive: true, force: true });
+  }
+});
+
 test("an agent is waiting on its counted background work plus the agents it awaits", async () => {
   const workdir = mkdtempSync(join(tmpdir(), "agent-manager-waiting-on-"));
   const storage = new AgentStorage(join(workdir, "agents"), logger);

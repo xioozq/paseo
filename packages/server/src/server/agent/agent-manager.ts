@@ -1712,18 +1712,14 @@ export class AgentManager {
 
   /**
    * True when idle compaction may start a turn now: the agent is idle with no run, claimed turn,
-   * pending permission, counted wait, background work or running provider subagent.
+   * pending permission or running provider subagent. Background work such as a dev server or a
+   * watcher does not count, since it often runs for as long as the session lives.
    */
   isIdleForCompaction(agentId: string): boolean {
     const agent = this.getAgent(agentId);
     if (!agent || agent.lifecycle !== "idle" || agent.pendingTurnClaim !== null) return false;
     if (this.hasInFlightRun(agentId) || agent.pendingPermissions.size > 0) return false;
-    if (this.getAgentWaitingOn(agentId) > 0) return false;
-    const backgroundWorkItemCount = this.backgroundWork
-      .list(agentId)
-      .filter((item) => !isDaemonBackgroundWorkItem(item)).length;
-    const runningSubagentCount = this.runningProviderSubagents.get(agentId)?.size ?? 0;
-    return backgroundWorkItemCount === 0 && runningSubagentCount === 0;
+    return (this.runningProviderSubagents.get(agentId)?.size ?? 0) === 0;
   }
 
   /** The next finished turn of this agent raises no "finished" attention (idle compaction). */
