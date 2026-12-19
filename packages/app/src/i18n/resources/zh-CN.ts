@@ -280,9 +280,9 @@ export const zhCN: TranslationResources = {
       retry: "重试",
     },
     attachments: {
-      addImage: "添加图片",
+      addImage: "添加图片或视频",
       pasteImage: "粘贴图片",
-      addFile: "Upload file",
+      addFile: "上传文件",
       addIssueOrPr: "添加 issue 或 PR",
       addIssueOrPr_mr: "添加 issue 或 MR",
       attachPluginSource: "附加 {{source}}",

@@ -1301,7 +1301,7 @@ function ComposerContentImpl({
     [pluginClientSlashCommands, runClientSlashCommand, runPluginClientSlashCommand],
   );
 
-  const { pickImages } = useImageAttachmentPicker();
+  const { pickMedia } = useImageAttachmentPicker();
   const { pickFiles } = useFilePicker();
   const agentIdRef = useRef(agentId);
   const sendAgentMessageRef = useRef<
@@ -1601,15 +1601,6 @@ function ComposerContentImpl({
     ],
   );
 
-  const handlePickImage = useCallback(async () => {
-    const newImages = await pickAndPersistImages({
-      pickImages,
-      persister: composerImageAttachmentPersister,
-    });
-    if (newImages.length === 0) return;
-    addImages(newImages);
-  }, [addImages, pickImages]);
-
   const handlePasteImage = useCallback(async () => {
     try {
       const newImages = await pickAndPersistImages({
@@ -1702,6 +1693,23 @@ function ComposerContentImpl({
     },
     [uploadSelectedFiles],
   );
+
+  const handlePickImage = useCallback(async () => {
+    const media = await pickMedia();
+    if (!media) return;
+    if (media.images.length > 0) {
+      const newImages = await pickAndPersistImages({
+        pickImages: async () => media.images,
+        persister: composerImageAttachmentPersister,
+      });
+      if (newImages.length > 0) {
+        addImages(newImages);
+      }
+    }
+    if (media.videos.length > 0) {
+      await uploadSelectedFiles(media.videos);
+    }
+  }, [addImages, pickMedia, uploadSelectedFiles]);
 
   const handlePickFile = useCallback(async () => {
     if (!client) {

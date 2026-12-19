@@ -408,6 +408,7 @@ function MenuRow({
       focused = false,
     }: PressableStateCallbackType & { hovered?: boolean; focused?: boolean }) => [
       styles.item,
+      isSheet ? styles.itemSheet : null,
       active ? styles.itemActive : null,
       isDisabled ? styles.itemDisabled : null,
       muted && !isDisabled ? styles.itemMuted : null,
@@ -415,17 +416,18 @@ function MenuRow({
       focused && !isDisabled ? styles.itemHovered : null,
       pressed && !isDisabled ? styles.itemPressed : null,
     ],
-    [active, isDisabled, muted],
+    [active, isDisabled, isSheet, muted],
   );
 
   const itemTextStyle = useMemo(
     () => [
       styles.itemText,
+      isSheet ? styles.itemTextSheet : null,
       destructive && !isSuccess ? styles.itemTextDestructive : null,
       isSuccess ? styles.itemTextSuccess : null,
       muted && !isDisabled ? styles.itemTextMuted : null,
     ],
-    [destructive, isSuccess, muted, isDisabled],
+    [destructive, isSheet, isSuccess, muted, isDisabled],
   );
   const itemDataSet = useMemo(
     () => ({ menuItem: "true", menuDisabled: isDisabled ? "true" : "false" }),
@@ -453,7 +455,11 @@ function MenuRow({
           {selected ? <ThemedCheck size={16} uniProps={foregroundMapping} /> : null}
         </View>
       ) : null}
-      {leadingContent ? <View style={styles.leadingSlot}>{leadingContent}</View> : null}
+      {leadingContent ? (
+        <View style={[styles.leadingSlot, isSheet ? styles.leadingSlotSheet : null]}>
+          {leadingContent}
+        </View>
+      ) : null}
       {isValidElement(label) ? (
         <View style={styles.customItemContent}>{label}</View>
       ) : (
@@ -571,6 +577,14 @@ const styles = StyleSheet.create((theme) => ({
     outlineWidth: 0,
     outlineColor: "transparent",
   },
+  itemSheet: {
+    minHeight: 54,
+    gap: theme.spacing[3],
+    marginHorizontal: theme.spacing[2],
+    paddingHorizontal: theme.spacing[4],
+    paddingVertical: theme.spacing[3],
+    borderRadius: theme.borderRadius.lg,
+  },
   // The same box as `item`, filled the way a hovered row is filled, so the field sits in the
   // column of rows rather than beside it. Every number here is `item`'s: change one, change both.
   field: {
@@ -620,6 +634,10 @@ const styles = StyleSheet.create((theme) => ({
     color: theme.colors.foreground,
     fontWeight: theme.fontWeight.normal,
   },
+  itemTextSheet: {
+    fontSize: theme.fontSize.lg,
+    lineHeight: 22,
+  },
   itemTextMuted: {
     color: theme.colors.foregroundMuted,
   },
@@ -643,6 +661,10 @@ const styles = StyleSheet.create((theme) => ({
     width: 16,
     alignItems: "center",
     justifyContent: "center",
+  },
+  leadingSlotSheet: {
+    width: 22,
+    height: 22,
   },
   trailingSlot: {
     marginLeft: "auto",

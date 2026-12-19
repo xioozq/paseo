@@ -278,7 +278,7 @@ export const en = {
       retry: "Retry",
     },
     attachments: {
-      addImage: "Add image",
+      addImage: "Add image or video",
       pasteImage: "Paste image",
       addFile: "Upload file",
       addIssueOrPr: "Add issue or PR",

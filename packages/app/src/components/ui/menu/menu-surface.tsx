@@ -1035,8 +1035,8 @@ const styles = StyleSheet.create((theme) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing[2],
-    paddingHorizontal: theme.spacing[3],
-    paddingTop: theme.spacing[1],
+    paddingHorizontal: theme.spacing[4],
+    paddingTop: theme.spacing[2],
     paddingBottom: theme.spacing[3],
   },
   sheetTrailing: {
@@ -1051,8 +1051,8 @@ const styles = StyleSheet.create((theme) => ({
     justifyContent: "center",
   },
   sheetTitle: {
-    fontSize: theme.fontSize.base,
-    fontWeight: theme.fontWeight.medium,
+    fontSize: theme.fontSize.lg,
+    fontWeight: theme.fontWeight.semibold,
     color: theme.colors.foreground,
     flexShrink: 1,
   },
