@@ -452,6 +452,16 @@ export interface UploadedImage {
   path: string;
 }
 
+export interface UploadedFileTimelineAttachment {
+  type: "uploaded_file";
+  id: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  path: string;
+  role?: "image";
+}
+
 export type AgentTimelineItem =
   | {
       type: "user_message";
@@ -459,6 +469,7 @@ export type AgentTimelineItem =
       messageId?: string;
       clientMessageId?: string;
       images?: UploadedImage[];
+      attachments?: UploadedFileTimelineAttachment[];
     }
   | { type: "assistant_message"; text: string; messageId?: string }
   | { type: "reasoning"; text: string }

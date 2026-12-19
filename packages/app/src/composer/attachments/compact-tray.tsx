@@ -12,14 +12,17 @@ import {
   getWorkspaceFilePillContent,
   type AttachmentPillContent,
 } from "@/attachments/attachment-pill-content";
+import { resolveVideoMimeType } from "@/attachments/file-types";
 import { useDaemonUploadedImages } from "@/attachments/use-daemon-uploaded-image";
 import { CompactAttachments, type AttachmentEntry } from "@/components/compact-attachments";
 import {
   contentEntry,
   fileKind,
   imageEntry,
+  videoEntry,
   type AttachmentEntryActions,
 } from "@/components/compact-attachments/entries";
+import type { VideoAttachmentSource } from "@/components/compact-attachments/types";
 import { composerWorkspaceAttachment } from "@/composer/attachments/workspace";
 import { getWorkspaceFileAttachmentKey } from "@/attachments/workspace-file";
 import { getAttachmentKey } from "@/composer/attachments/workspace-cleanup";
@@ -55,6 +58,7 @@ interface ComposerCompactAttachmentsProps {
 
 /** The composer's draft attachments on a phone: see `CompactAttachments`. */
 export function ComposerCompactAttachments(props: ComposerCompactAttachmentsProps) {
+  const client = useHostRuntimeClient(props.serverId);
   const entries = useComposerAttachmentEntries(props);
   return (
     <View testID="composer-attachment-tray">
@@ -62,6 +66,7 @@ export function ComposerCompactAttachments(props: ComposerCompactAttachmentsProp
         entries={entries}
         disabled={props.isComposerLocked}
         listPlacement="top-start"
+        videoClient={client}
       />
     </View>
   );
@@ -74,6 +79,24 @@ function restoredUploadedImage(attachment: ComposerAttachment): UploadedImageWir
   if (attachment.kind !== "agent_attachment") return null;
   const wire = attachment.attachment;
   return wire.type === "uploaded_file" && wire.role === "image" ? wire : null;
+}
+
+function draftVideoUpload(attachment: ComposerAttachment): UploadedImageWire | null {
+  if (attachment.kind === "file") {
+    const mime = resolveVideoMimeType({
+      mimeType: attachment.attachment.mimeType,
+      path: attachment.attachment.fileName,
+    });
+    return mime ? attachment.attachment : null;
+  }
+  if (attachment.kind === "agent_attachment" && attachment.attachment.type === "uploaded_file") {
+    const mime = resolveVideoMimeType({
+      mimeType: attachment.attachment.mimeType,
+      path: attachment.attachment.fileName,
+    });
+    return mime ? attachment.attachment : null;
+  }
+  return null;
 }
 
 function useComposerAttachmentEntries({
@@ -105,17 +128,43 @@ function useComposerAttachmentEntries({
     [restoredUploads],
   );
   const restoredMetadata = useDaemonUploadedImages({ images: restoredImages, client, serverId });
+  const draftVideos = useMemo(
+    () => attachments.flatMap((attachment) => draftVideoUpload(attachment) ?? []),
+    [attachments],
+  );
+  const videoPosterRequests = useMemo(
+    () =>
+      draftVideos.map((video) => ({
+        id: `${video.id}.poster`,
+        fileName: `${video.fileName}.poster.jpg`,
+        mimeType: "image/jpeg",
+        size: 0,
+        path: `${video.path}.poster.jpg`,
+        storageType: "daemon-upload" as const,
+      })),
+    [draftVideos],
+  );
+  const videoPosters = useDaemonUploadedImages({
+    images: videoPosterRequests,
+    client,
+    serverId,
+  });
 
   return useMemo(() => {
     const downloaded = new Map(
       restoredUploads.map((upload, i) => [upload.id, restoredMetadata[i]]),
     );
+    const posterByVideoId = new Map(
+      draftVideos.map((video, i) => [video.id, videoPosters[i] ?? null]),
+    );
     const drafts = attachments.map((attachment, index) => {
       const upload = restoredUploadedImage(attachment);
+      const video = draftVideoUpload(attachment);
       return describeComposerAttachment({
         serverId,
         attachment,
         downloadedImage: upload ? (downloaded.get(upload.id) ?? null) : null,
+        videoPoster: video ? (posterByVideoId.get(video.id) ?? null) : null,
         plugins,
         labels,
         t,
@@ -125,24 +174,38 @@ function useComposerAttachmentEntries({
       });
     });
     const uploading = pendingFiles.map(
-      (file): AttachmentEntry => ({
-        key: `pending:${file.id}`,
-        lead: { type: "icon", icon: pendingIcon },
-        title: file.fileName,
-        type: "",
-        kind: fileKind(file.fileName),
-        open: null,
-        openLabel: file.fileName,
-        onRemove: null,
-        removeLabel: "",
-        testID: "composer-pending-file-attachment",
-      }),
+      (file): AttachmentEntry => {
+        const isVideo = resolveVideoMimeType({ path: file.fileName }) !== null;
+        return {
+          key: `pending:${file.id}`,
+          lead: isVideo ? { type: "pending_video" } : { type: "icon", icon: pendingIcon },
+          title: file.fileName,
+          type: "",
+          kind: fileKind(file.fileName),
+          open: null,
+          openLabel: file.fileName,
+          onRemove: null,
+          removeLabel: "",
+          testID: isVideo ? "composer-pending-video-card" : "composer-pending-file-attachment",
+        };
+      },
     );
-    // A sent message lists its images before its other attachments, so a draft does too.
-    const isImage = (entry: AttachmentEntry) => entry.kind.type === "image";
-    return [...drafts.filter(isImage), ...drafts.filter((entry) => !isImage(entry)), ...uploading];
+    // A sent message lists its media before its other attachments, so a draft does too.
+    const isMedia = (entry: AttachmentEntry) =>
+      entry.lead.type === "image" ||
+      entry.lead.type === "video" ||
+      entry.lead.type === "pending_video";
+    const pendingMedia = uploading.filter(isMedia);
+    const pendingOther = uploading.filter((entry) => !isMedia(entry));
+    return [
+      ...drafts.filter(isMedia),
+      ...pendingMedia,
+      ...drafts.filter((entry) => !isMedia(entry)),
+      ...pendingOther,
+    ];
   }, [
     attachments,
+    draftVideos,
     labels,
     onOpen,
     onRemove,
@@ -153,6 +216,7 @@ function useComposerAttachmentEntries({
     restoredUploads,
     serverId,
     t,
+    videoPosters,
   ]);
 }
 
@@ -161,6 +225,8 @@ interface DescribeComposerAttachmentInput {
   attachment: ComposerAttachment;
   /** The host's copy of a restored image, once downloaded. */
   downloadedImage: AttachmentMetadata | null;
+  /** Poster frame for a draft video attachment, once downloaded. */
+  videoPoster: AttachmentMetadata | null;
   plugins: readonly InstalledPlugin[];
   labels: ComposerAttachmentLabels;
   t: TFunction;
@@ -170,7 +236,18 @@ interface DescribeComposerAttachmentInput {
 }
 
 function describeComposerAttachment(input: DescribeComposerAttachmentInput): AttachmentEntry {
-  const { serverId, attachment, downloadedImage, plugins, labels, t, index, open, remove } = input;
+  const {
+    serverId,
+    attachment,
+    downloadedImage,
+    videoPoster,
+    plugins,
+    labels,
+    t,
+    index,
+    open,
+    remove,
+  } = input;
   const call = { type: "call", run: open } as const;
 
   if (attachment.kind === "image") {
@@ -189,6 +266,29 @@ function describeComposerAttachment(input: DescribeComposerAttachmentInput): Att
     });
   }
   if (attachment.kind === "file") {
+    const video = draftVideoUpload(attachment);
+    if (video) {
+      const source: VideoAttachmentSource = {
+        id: video.id,
+        path: video.path,
+        mimeType:
+          resolveVideoMimeType({ mimeType: video.mimeType, path: video.fileName }) ??
+          video.mimeType,
+        fileName: video.fileName,
+        size: video.size,
+        serverId,
+      };
+      return videoEntry({
+        key: `video:${video.id}`,
+        posterMetadata: videoPoster,
+        source,
+        open: { type: "video", source },
+        openLabel: video.fileName,
+        onRemove: remove,
+        removeLabel: labels.removeFile,
+        testID: "composer-video-attachment-card",
+      });
+    }
     const content = getFilePillContent(attachment.attachment.fileName, t);
     return contentEntry({
       key: `file:${attachment.attachment.id}`,
@@ -248,6 +348,29 @@ function describeComposerAttachment(input: DescribeComposerAttachmentInput): Att
         onRemove: remove,
         removeLabel: labels.removeImage,
         testID: "composer-image-attachment-pill",
+      });
+    }
+    const restoredVideo = draftVideoUpload(attachment);
+    if (restoredVideo) {
+      const source: VideoAttachmentSource = {
+        id: restoredVideo.id,
+        path: restoredVideo.path,
+        mimeType:
+          resolveVideoMimeType({ mimeType: restoredVideo.mimeType, path: restoredVideo.fileName }) ??
+          restoredVideo.mimeType,
+        fileName: restoredVideo.fileName,
+        size: restoredVideo.size,
+        serverId,
+      };
+      return videoEntry({
+        key: `restored-video:${restoredVideo.id}`,
+        posterMetadata: videoPoster,
+        source,
+        open: { type: "video", source },
+        openLabel: restoredVideo.fileName,
+        onRemove: remove,
+        removeLabel: labels.removeFile,
+        testID: "composer-video-attachment-card",
       });
     }
     const content = getAgentAttachmentPillContent(wire, t);

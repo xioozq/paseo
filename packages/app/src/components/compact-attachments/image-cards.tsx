@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from "react";
-import { Image, Pressable, View } from "react-native";
+import { ActivityIndicator, Image, Pressable, Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
+import Play from "lucide-react-native/icons/play";
 import X from "lucide-react-native/icons/x";
 import { useAttachmentPreviewUrl } from "@/attachments/use-attachment-preview-url";
 import type { AttachmentMetadata } from "@/attachments/types";
@@ -35,7 +36,7 @@ export function AttachmentImageCards({
   return (
     <View style={containerStyle} testID="attachment-image-cards">
       {entries.map((entry) => (
-        <ImageCard
+        <MediaCard
           key={entry.key}
           entry={entry}
           disabled={disabled}
@@ -47,7 +48,7 @@ export function AttachmentImageCards({
   );
 }
 
-function ImageCard({
+function MediaCard({
   entry,
   disabled,
   isSingleSent,
@@ -59,8 +60,15 @@ function ImageCard({
   onOpen: (entry: AttachmentEntry) => void;
 }) {
   const { onRemove } = entry;
-  const isDraft = onRemove !== null;
-  const metadata = entry.lead.type === "image" ? entry.lead.metadata : null;
+  const isPendingVideo = entry.lead.type === "pending_video";
+  const isDraft = onRemove !== null || isPendingVideo;
+  const isVideo = entry.lead.type === "video";
+  const metadata =
+    entry.lead.type === "image"
+      ? entry.lead.metadata
+      : entry.lead.type === "video"
+        ? entry.lead.posterMetadata
+        : null;
   const width = isDraft
     ? DRAFT_CARD_SIZE
     : isSingleSent
@@ -71,8 +79,24 @@ function ImageCard({
     : isSingleSent
       ? SENT_SINGLE_HEIGHT
       : SENT_MULTI_SIZE;
+  const playCircleSize = isDraft ? 30 : isSingleSent ? 44 : 34;
+  const playIconSize = isDraft ? 14 : isSingleSent ? 20 : 16;
 
   const handleOpen = useCallback(() => onOpen(entry), [entry, onOpen]);
+
+  if (isPendingVideo) {
+    return (
+      <View
+        style={[styles.cardShell, { width, height }]}
+        accessibilityLabel={entry.openLabel}
+        testID={entry.testID}
+      >
+        <View style={[styles.cardFrame, styles.pendingVideoFrame, { width, height }]}>
+          <ActivityIndicator size="small" color="#71717a" />
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.cardShell, { width, height }]} testID={entry.testID}>
@@ -83,15 +107,48 @@ function ImageCard({
         onPress={handleOpen}
         style={({ pressed }) => [
           styles.cardFrame,
+          isVideo ? styles.videoFrame : undefined,
           { width, height },
           pressed ? styles.cardPressed : undefined,
         ]}
       >
         {metadata ? (
-          <ImageCardPreview metadata={metadata} width={width} height={height} />
+          <MediaCardPreview metadata={metadata} width={width} height={height} />
         ) : (
-          <View style={[styles.placeholder, { width, height }]} />
+          <View style={[isVideo ? styles.videoPlaceholder : styles.placeholder, { width, height }]} />
         )}
+
+        {isVideo ? (
+          <View
+            pointerEvents="none"
+            style={[styles.videoOverlay, { width, height }]}
+          >
+            <View
+              style={[
+                styles.playButton,
+                {
+                  width: playCircleSize,
+                  height: playCircleSize,
+                  borderRadius: playCircleSize / 2,
+                },
+              ]}
+            >
+              <Play
+                size={playIconSize}
+                color="#ffffff"
+                fill="#ffffff"
+                style={styles.playIconNudge}
+              />
+            </View>
+            {entry.type && !isDraft ? (
+              <View style={styles.videoBadge}>
+                <Text numberOfLines={1} style={styles.videoBadgeText}>
+                  {entry.type}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
       </Pressable>
       {onRemove ? (
         <Pressable
@@ -112,7 +169,7 @@ function ImageCard({
   );
 }
 
-function ImageCardPreview({
+function MediaCardPreview({
   metadata,
   width,
   height,
@@ -150,17 +207,65 @@ const styles = StyleSheet.create((theme) => ({
     position: "relative",
   },
   cardFrame: {
+    position: "relative",
     borderRadius: CARD_RADIUS,
     borderWidth: theme.borderWidth[1],
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surface2,
     overflow: "hidden",
   },
+  pendingVideoFrame: {
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.colors.surface2,
+  },
+  videoFrame: {
+    backgroundColor: "#18181b",
+  },
   cardPressed: {
     opacity: 0.85,
   },
   placeholder: {
     backgroundColor: theme.colors.surface2,
+  },
+  videoPlaceholder: {
+    backgroundColor: "#27272a",
+  },
+  videoOverlay: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 2,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(0, 0, 0, 0.22)",
+  },
+  playButton: {
+    backgroundColor: "rgba(0, 0, 0, 0.6)",
+    borderWidth: 1.25,
+    borderColor: "rgba(255, 255, 255, 0.48)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  playIconNudge: {
+    marginLeft: 2,
+  },
+  videoBadge: {
+    position: "absolute",
+    left: 6,
+    bottom: 6,
+    paddingHorizontal: 5,
+    paddingVertical: 1.5,
+    borderRadius: 5,
+    backgroundColor: "rgba(0, 0, 0, 0.58)",
+  },
+  videoBadgeText: {
+    color: "#ffffff",
+    fontSize: 10,
+    fontWeight: "600",
+    letterSpacing: 0.2,
   },
   removeBadge: {
     position: "absolute",

@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { View, type LayoutChangeEvent } from "react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet } from "react-native-unistyles";
+import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { AttachmentLightbox, type ImageLightboxSource } from "@/components/attachment-lightbox";
 import type { ComboboxDesktopPlacement } from "@/components/ui/combobox";
 import type { AttachmentMetadata } from "@/attachments/types";
@@ -12,7 +13,8 @@ import { describeKinds } from "./kinds";
 import { AttachmentListHost } from "./list-host";
 import { AttachmentSummary } from "./summary";
 import { canInspect } from "./entries";
-import type { AttachmentEntry } from "./types";
+import { VideoLightbox } from "./video-lightbox";
+import type { AttachmentEntry, VideoAttachmentSource } from "./types";
 
 export type { AttachmentEntry } from "./types";
 
@@ -31,19 +33,24 @@ export function CompactAttachments({
   disabled = false,
   availableWidth,
   listPlacement = "bottom-start",
+  videoClient,
 }: {
   entries: readonly AttachmentEntry[];
   disabled?: boolean;
   availableWidth?: number | null;
   /** Where the list opens from the summary on a wide screen. */
   listPlacement?: ComboboxDesktopPlacement;
+  /** Client used to stream/download video attachments when played. */
+  videoClient?: Pick<DaemonClient, "readFile"> | null;
 }) {
   const [viewedImage, setViewedImage] = useState<AttachmentMetadata | null>(null);
+  const [viewedVideo, setViewedVideo] = useState<VideoAttachmentSource | null>(null);
   const viewedImageSource = useMemo<ImageLightboxSource | null>(
     () => (viewedImage ? { type: "attachment", metadata: viewedImage } : null),
     [viewedImage],
   );
   const closeViewer = useCallback(() => setViewedImage(null), []);
+  const closeVideoViewer = useCallback(() => setViewedVideo(null), []);
   const lineRef = useRef<View>(null);
   // A chip with nothing to open still has its detail, such as a file's path, which it shows in
   // the list on its own. Held by key so the list closes when the entry is removed.
@@ -62,19 +69,32 @@ export function CompactAttachments({
       setInspectedKey(entry.key);
       return;
     }
-    openAttachmentEntry(entry, setViewedImage);
+    openAttachmentEntry(entry, setViewedImage, setViewedVideo);
   }, []);
   const openInspectedEntry = useCallback(
-    (entry: AttachmentEntry) => openAttachmentEntry(entry, setViewedImage, closeInspected),
+    (entry: AttachmentEntry) =>
+      openAttachmentEntry(entry, setViewedImage, setViewedVideo, closeInspected),
     [closeInspected],
   );
 
   const imageEntries = useMemo(
-    () => entries.filter((entry) => entry.lead.type === "image"),
+    () =>
+      entries.filter(
+        (entry) =>
+          entry.lead.type === "image" ||
+          entry.lead.type === "video" ||
+          entry.lead.type === "pending_video",
+      ),
     [entries],
   );
   const otherEntries = useMemo(
-    () => entries.filter((entry) => entry.lead.type !== "image"),
+    () =>
+      entries.filter(
+        (entry) =>
+          entry.lead.type !== "image" &&
+          entry.lead.type !== "video" &&
+          entry.lead.type !== "pending_video",
+      ),
     [entries],
   );
 
@@ -102,6 +122,7 @@ export function CompactAttachments({
           listPlacement={listPlacement}
           onOpenChip={openChip}
           onViewImage={setViewedImage}
+          onViewVideo={setViewedVideo}
         />
       ) : null}
       <AttachmentListHost
@@ -115,20 +136,27 @@ export function CompactAttachments({
         placement={listPlacement}
       />
       <AttachmentLightbox source={viewedImageSource} onClose={closeViewer} />
+      <VideoLightbox source={viewedVideo} client={videoClient} onClose={closeVideoViewer} />
     </View>
   );
 }
 
-/** Opens what an entry points at: an image in the viewer, anything else by its own action. */
+/** Opens what an entry points at: media in its viewer, anything else by its own action. */
 function openAttachmentEntry(
   entry: AttachmentEntry,
   viewImage: (metadata: AttachmentMetadata) => void,
+  viewVideo: (source: VideoAttachmentSource) => void,
   beforeRun?: () => void,
 ) {
   const { open } = entry;
   if (open === null) return;
   if (open.type === "image") {
     viewImage(open.metadata);
+    return;
+  }
+  if (open.type === "video") {
+    beforeRun?.();
+    viewVideo(open.source);
     return;
   }
   beforeRun?.();
@@ -184,6 +212,7 @@ function SeveralAttachments({
   listPlacement,
   onOpenChip,
   onViewImage,
+  onViewVideo,
 }: {
   entries: readonly AttachmentEntry[];
   disabled: boolean;
@@ -192,6 +221,7 @@ function SeveralAttachments({
   listPlacement: ComboboxDesktopPlacement;
   onOpenChip: (entry: AttachmentEntry) => void;
   onViewImage: (metadata: AttachmentMetadata) => void;
+  onViewVideo: (source: VideoAttachmentSource) => void;
 }) {
   const { t } = useTranslation();
   const [chipsWidth, setChipsWidth] = useState<number | null>(null);
@@ -217,9 +247,9 @@ function SeveralAttachments({
     (entry: AttachmentEntry) => {
       // The list stays open beneath the viewer, so closing the image returns to it. Whatever else
       // an attachment opens belongs to the screen beneath the list.
-      openAttachmentEntry(entry, onViewImage, closeList);
+      openAttachmentEntry(entry, onViewImage, onViewVideo, closeList);
     },
-    [closeList, onViewImage],
+    [closeList, onViewImage, onViewVideo],
   );
   return (
     <AttachmentLine

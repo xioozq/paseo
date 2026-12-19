@@ -18,10 +18,14 @@ export function AttachmentLeadView({
   if (lead.type === "icon") {
     return <IconLead icon={lead.icon} size={size} />;
   }
-  if (lead.metadata === null) {
+  if (lead.type === "pending_video") {
     return <ImageLeadPlaceholder size={size} radius={radius} />;
   }
-  return <ImageLead metadata={lead.metadata} size={size} radius={radius} />;
+  const metadata = lead.type === "video" ? lead.posterMetadata : lead.metadata;
+  if (metadata === null) {
+    return <ImageLeadPlaceholder size={size} radius={radius} />;
+  }
+  return <ImageLead metadata={metadata} size={size} radius={radius} />;
 }
 
 function IconLead({ icon, size }: { icon: React.ReactNode; size: number }) {

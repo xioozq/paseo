@@ -4,14 +4,29 @@ import type { TFunction } from "i18next";
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import type { AgentAttachment } from "@getpaseo/protocol/messages";
 import { getAgentAttachmentPillContent } from "@/attachments/attachment-pill-content";
+import { resolveVideoMimeType } from "@/attachments/file-types";
 import { getSentWorkspaceFileSubtitle } from "@/attachments/workspace-file";
 import { useDaemonUploadedImages } from "@/attachments/use-daemon-uploaded-image";
 import { CompactAttachments, type AttachmentEntry } from "@/components/compact-attachments";
-import { contentEntry, fileKind, imageEntry } from "@/components/compact-attachments/entries";
+import {
+  contentEntry,
+  fileKind,
+  imageEntry,
+  videoEntry,
+} from "@/components/compact-attachments/entries";
+import type { VideoAttachmentSource } from "@/components/compact-attachments/types";
 import type { DaemonUploadedImageAttachment, UserMessageImageAttachment } from "@/types/stream";
+
+type UploadedFileWire = Extract<AgentAttachment, { type: "uploaded_file" }>;
 
 function isDaemonUpload(image: UserMessageImageAttachment): image is DaemonUploadedImageAttachment {
   return image.storageType === "daemon-upload";
+}
+
+function asVideoUpload(attachment: AgentAttachment): UploadedFileWire | null {
+  if (attachment.type !== "uploaded_file") return null;
+  const mime = resolveVideoMimeType({ mimeType: attachment.mimeType, path: attachment.fileName });
+  return mime ? attachment : null;
 }
 
 /** A sent message's images and attachments: see `CompactAttachments`. */
@@ -31,9 +46,33 @@ export function CompactMessageAttachments({
 }) {
   const { t } = useTranslation();
   const uploads = useMemo(() => images.filter(isDaemonUpload), [images]);
+  const videoUploads = useMemo(
+    () => attachments.flatMap((attachment) => asVideoUpload(attachment) ?? []),
+    [attachments],
+  );
+  const videoPosterRequests = useMemo<DaemonUploadedImageAttachment[]>(
+    () =>
+      videoUploads.map((video) => ({
+        id: `${video.id}.poster`,
+        fileName: `${video.fileName}.poster.jpg`,
+        mimeType: "image/jpeg",
+        size: 0,
+        path: `${video.path}.poster.jpg`,
+        storageType: "daemon-upload" as const,
+      })),
+    [videoUploads],
+  );
   const downloaded = useDaemonUploadedImages({ images: uploads, client, serverId });
+  const downloadedPosters = useDaemonUploadedImages({
+    images: videoPosterRequests,
+    client,
+    serverId,
+  });
   const entries = useMemo(() => {
     const downloadedById = new Map(uploads.map((upload, i) => [upload.id, downloaded[i]]));
+    const posterByVideoId = new Map(
+      videoUploads.map((video, i) => [video.id, downloadedPosters[i] ?? null]),
+    );
     const openLabel = t("composer.attachments.openImage");
     const untitled = t("composer.attachments.untitledImage");
     const imageEntries = images.map((image): AttachmentEntry => {
@@ -50,12 +89,40 @@ export function CompactMessageAttachments({
         removeLabel: "",
       });
     });
-    const attachmentEntries = attachments.map((attachment, index) =>
-      sentAttachmentEntry(attachment, index, t),
-    );
+    const attachmentEntries = attachments.map((attachment, index) => {
+      const video = asVideoUpload(attachment);
+      if (video) {
+        const source: VideoAttachmentSource = {
+          id: video.id,
+          path: video.path,
+          mimeType:
+            resolveVideoMimeType({ mimeType: video.mimeType, path: video.fileName }) ??
+            video.mimeType,
+          fileName: video.fileName,
+          size: video.size,
+          serverId,
+        };
+        return videoEntry({
+          key: `video:${video.id}`,
+          posterMetadata: posterByVideoId.get(video.id) ?? null,
+          source,
+          open: { type: "video", source },
+          openLabel: video.fileName,
+          onRemove: null,
+          removeLabel: "",
+        });
+      }
+      return sentAttachmentEntry(attachment, index, t);
+    });
     return [...imageEntries, ...attachmentEntries];
-  }, [attachments, downloaded, images, t, uploads]);
-  return <CompactAttachments entries={entries} availableWidth={availableWidth} />;
+  }, [attachments, downloaded, downloadedPosters, images, serverId, t, uploads, videoUploads]);
+  return (
+    <CompactAttachments
+      entries={entries}
+      availableWidth={availableWidth}
+      videoClient={client}
+    />
+  );
 }
 
 function sentAttachmentEntry(

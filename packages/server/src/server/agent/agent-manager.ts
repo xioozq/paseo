@@ -83,7 +83,12 @@ import {
   RewindNotAppliedError,
 } from "./agent-sdk-types.js";
 import { buildArchivedAgentRecord, type ArchivedStoredAgentRecord } from "./agent-archive.js";
-import type { JsonValue, ProviderOptions, UploadedImage } from "@getpaseo/protocol/agent-types";
+import type {
+  JsonValue,
+  ProviderOptions,
+  UploadedFileTimelineAttachment,
+  UploadedImage,
+} from "@getpaseo/protocol/agent-types";
 import { toStoredAgentRecord } from "./agent-projections.js";
 import { sanitizeAgentMetrics, withModelMetric } from "./agent-metrics.js";
 import {
@@ -225,6 +230,26 @@ function submittedPromptText(prompt: AgentPromptInput): string {
     .flatMap((block) => (block.type === "text" && !("mimeType" in block) ? [block.text] : []))
     .join("\n")
     .trim();
+}
+
+function submittedPromptAttachments(prompt: AgentPromptInput): UploadedFileTimelineAttachment[] {
+  if (!Array.isArray(prompt)) {
+    return [];
+  }
+  return prompt.flatMap((block) =>
+    block.type === "uploaded_file" && block.role !== "image"
+      ? [
+          {
+            type: "uploaded_file" as const,
+            id: block.id,
+            fileName: block.fileName,
+            mimeType: block.mimeType,
+            size: block.size,
+            path: block.path,
+          },
+        ]
+      : [],
+  );
 }
 
 function toSerializableAgentConfig(config: AgentSessionConfig): SerializableAgentConfig {
@@ -8848,12 +8873,14 @@ export class AgentManager {
     },
   ): Promise<void> {
     const images = options?.uploadedImages ? [...options.uploadedImages] : [];
+    const uploadedAttachments = submittedPromptAttachments(prompt);
     const perMessageImages = options?.uploadedImagesByMessageId;
     const items = projectAgentMessages({
       type: "user_message",
       text: submittedPromptText(prompt),
       clientMessageId,
       ...(images.length > 0 && !perMessageImages ? { images } : {}),
+      ...(uploadedAttachments.length > 0 ? { attachments: uploadedAttachments } : {}),
     });
     const providerPromptText = options?.providerPromptText ?? renderProviderPromptText(prompt);
     const writes: Promise<void>[] = [];

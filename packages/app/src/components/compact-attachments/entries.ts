@@ -1,7 +1,7 @@
 import type { AttachmentMetadata } from "@/attachments/types";
 import { getFileTypeLabel } from "@/attachments/file-types";
 import type { AttachmentPillContent } from "@/attachments/attachment-pill-content";
-import type { AttachmentEntry } from "./types";
+import type { AttachmentEntry, VideoAttachmentSource } from "./types";
 
 /** How an attachment responds to a tap, to remove, and how it announces both. */
 export type AttachmentEntryActions = Pick<
@@ -27,6 +27,25 @@ export function imageEntry(
     title: fileName || untitled,
     type: (fileName ? getFileTypeLabel(fileName) : null) ?? subtype,
     kind: { type: "image" },
+  };
+}
+
+/** A video attachment rendered as a thumbnail card with a play button. */
+export function videoEntry(
+  input: {
+    key: string;
+    posterMetadata: AttachmentMetadata | null;
+    source: VideoAttachmentSource;
+  } & AttachmentEntryActions,
+): AttachmentEntry {
+  const { posterMetadata, source, ...rest } = input;
+  const subtype = source.mimeType.split("/")[1]?.toUpperCase() ?? "VIDEO";
+  return {
+    ...rest,
+    lead: { type: "video", posterMetadata, source },
+    title: source.fileName,
+    type: getFileTypeLabel(source.fileName) ?? subtype,
+    kind: fileKind(source.fileName, subtype),
   };
 }
 

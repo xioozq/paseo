@@ -1,7 +1,41 @@
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { appendFile, lstat, mkdir, open, realpath, rm, writeFile } from "node:fs/promises";
 import { basename, extname, isAbsolute, join, relative, sep } from "node:path";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
+
+async function generateVideoPoster(videoPath: string, mimeType: string): Promise<void> {
+  if (!mimeType.toLowerCase().startsWith("video/")) {
+    return;
+  }
+  const posterPath = `${videoPath}.poster.jpg`;
+  try {
+    await execFileAsync(
+      "ffmpeg",
+      [
+        "-y",
+        "-i",
+        videoPath,
+        "-frames:v",
+        "1",
+        "-vf",
+        "scale='min(480,iw)':-2",
+        "-q:v",
+        "4",
+        "-loglevel",
+        "error",
+        posterPath,
+      ],
+      { timeout: 15_000, windowsHide: true },
+    );
+  } catch {
+    // Best-effort: ffmpeg may be unavailable or the codec unsupported.
+    await rm(posterPath, { force: true }).catch(() => {});
+  }
+}
 
 import { FileTransferOpcode, type FileTransferFrame } from "@getpaseo/protocol/binary-frames/index";
 import { getErrorMessage } from "@getpaseo/protocol/error-utils";
@@ -248,6 +282,7 @@ export class FileUploadStore {
       );
     }
     await assertUploadedFileMatches(upload);
+    await generateVideoPoster(upload.path, upload.mimeType);
     upload.completed = true;
     return buildUploadResponse(upload, null);
   }
