@@ -299,3 +299,24 @@ export function useActiveHostTab(): string | undefined {
     state.hostFilters.length === 1 ? state.hostFilters[0] : undefined,
   );
 }
+
+/**
+ * The host the sidebar is switched to right now, read outside React: the one host in
+ * `hostFilters`, or null when it shows several (or all). New workspaces start on this host.
+ */
+export function getActiveHostTab(): string | null {
+  const { hostFilters } = useSidebarViewStore.getState();
+  return hostFilters.length === 1 ? (hostFilters[0] ?? null) : null;
+}
+
+/**
+ * Picks the host a create action should use: the active host tab when it is one of `candidates`
+ * (the hosts that can take the create), otherwise `fallback` (the open workspace's host).
+ */
+export function preferActiveHostTab(
+  fallback: string | null,
+  candidates: readonly string[],
+): string | null {
+  const hostTab = getActiveHostTab();
+  return hostTab && candidates.includes(hostTab) ? hostTab : fallback;
+}

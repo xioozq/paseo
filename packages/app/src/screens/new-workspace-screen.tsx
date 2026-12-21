@@ -3,6 +3,7 @@ import type { CreateWorkspaceRequestOptions } from "@getpaseo/client/internal/da
 import type { AgentSnapshotPayload, CreationSnapshot } from "@getpaseo/protocol/messages";
 import { prepareImageAttachmentsForSend } from "@/attachments/service";
 import { getHostRuntimeStore } from "@/runtime/host-runtime";
+import { useActiveHostTab } from "@/stores/sidebar-view-store";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useIsFocused } from "expo-router/react-navigation";
@@ -800,6 +801,7 @@ function useNewWorkspaceInitialContext({
       }) ?? routePlacement
     );
   }, [projects, routePlacement, serverId]);
+  const activeHostTab = useActiveHostTab();
   const lastWorkspaceSelection = useLastWorkspaceSelection();
   const lastWorkspaceServerId = useMemo(
     () =>
@@ -826,7 +828,9 @@ function useNewWorkspaceInitialContext({
     handleHostPickerOpenChange,
     openHostPicker,
   } = useNewWorkspaceHostSelector({
-    initialServerId: serverId,
+    // With no host in the route (Home, a fresh launch), the highlighted host tab picks it.
+    initialServerId:
+      serverId || (activeHostTab && allServerIds.includes(activeHostTab) ? activeHostTab : ""),
     allServerIds,
     projects,
     lastActiveProject,

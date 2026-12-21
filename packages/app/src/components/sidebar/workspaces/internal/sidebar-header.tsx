@@ -51,6 +51,7 @@ import { densityIconBox, densityIconProps } from "@/styles/density";
 import type { SidebarSurfaceBackdrop } from "@/styles/surface-backdrop";
 import type { Theme } from "@/styles/theme";
 import { buildNewWorkspaceRoute, buildProjectSettingsRoute } from "@/utils/host-routes";
+import { preferActiveHostTab } from "@/stores/sidebar-view-store";
 import { resolveProjectCreateHost } from "@/utils/sidebar-project-row-model";
 import { getStatusDotColor } from "@/utils/status-dot-color";
 import { OpenInFileManagerMenuItem } from "@/workspace/open-in-file-manager/menu-item";
@@ -123,7 +124,13 @@ function navigateToCreateTarget(
 ): void {
   onBeforeCreateNavigate?.();
   if (target.kind === "inProject") {
-    const host = resolveProjectCreateHost(target, activeServerId);
+    const host = resolveProjectCreateHost(
+      target,
+      preferActiveHostTab(
+        activeServerId,
+        target.connectedHosts.map((candidate) => candidate.serverId),
+      ),
+    );
     router.navigate(
       buildNewWorkspaceRoute({
         serverId: host.serverId,
@@ -134,7 +141,10 @@ function navigateToCreateTarget(
     );
     return;
   }
-  const serverId = resolveNoProjectCreateServerId(target, activeServerId);
+  const serverId = resolveNoProjectCreateServerId(
+    target,
+    preferActiveHostTab(activeServerId, target.connectedCapableServerIds),
+  );
   router.navigate(buildNewWorkspaceRoute({ serverId, noProject: true }) as Href);
 }
 

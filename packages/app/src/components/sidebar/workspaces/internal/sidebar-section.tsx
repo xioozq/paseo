@@ -19,6 +19,7 @@ import { useSidebarGroupReveal } from "@/components/sidebar/sidebar-list-scroll"
 import { SidebarSectionBody } from "@/components/sidebar/sidebar-section-header";
 import type { ToggleSidebarWorkspacePin } from "@/hooks/use-sidebar-workspace-pin";
 import { buildNewWorkspaceRoute } from "@/utils/host-routes";
+import { preferActiveHostTab } from "@/stores/sidebar-view-store";
 import { resolveProjectCreateHost } from "@/utils/sidebar-project-row-model";
 import { useSidebarModelStores } from "./model-provider";
 import { SidebarDragSequence } from "./sidebar-drag-sequence";
@@ -524,7 +525,13 @@ function NewWorkspaceGhostRow({
   const stores = useSidebarModelStores();
   const handlePress = useCallback(() => {
     onBeforeCreateNavigate?.();
-    const host = resolveProjectCreateHost(target, stores.selectionStore.getRawServerId());
+    const host = resolveProjectCreateHost(
+      target,
+      preferActiveHostTab(
+        stores.selectionStore.getRawServerId(),
+        target.connectedHosts.map((candidate) => candidate.serverId),
+      ),
+    );
     router.navigate(
       buildNewWorkspaceRoute({
         serverId: host.serverId,

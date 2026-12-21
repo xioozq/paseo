@@ -5,8 +5,12 @@ import { PluginSidebarItem } from "@/plugins/sidebar-items";
 import { canCreateWorktreeForProjectKind } from "@/projects/host-projects";
 import { selectHostFeature } from "@/runtime/host-features";
 import { shownSidebarItems, useSidebarArrangement } from "@/sidebar-nav";
+import { getHostRuntimeStore } from "@/runtime/host-runtime";
+import type { ActiveWorkspaceSelection } from "@/stores/last-workspace-selection";
 import { useActiveWorkspaceSelection } from "@/stores/navigation-active-workspace-store";
 import { useSessionStore } from "@/stores/session-store";
+import { getActiveHostTab } from "@/stores/sidebar-view-store";
+import { workspaceMruStore } from "@/workspace-switcher/mru";
 import { selectWorkspace } from "@/stores/session-store-hooks/selectors";
 import { buildNewWorkspaceRoute } from "@/utils/host-routes";
 
@@ -88,8 +92,74 @@ export function resolveOpenNewWorkspaceRoute(
 }
 
 /**
- * Opens New workspace in the active workspace's project when its host can make another one, or
- * with no project when the active workspace has none.
+ * The most recently visited workspace on `serverId` that still exists and is not being archived,
+ * or null. `recent` is the workspace MRU, newest first.
+ */
+export function findRecentWorkspaceOnHost(
+  sessionState: ReturnType<typeof useSessionStore.getState>,
+  serverId: string,
+  recent: readonly ActiveWorkspaceSelection[],
+): string | null {
+  for (const entry of recent) {
+    if (entry.serverId !== serverId) continue;
+    const workspace = selectWorkspace(sessionState, serverId, entry.workspaceId);
+    if (workspace && !workspace.archivingAt) return entry.workspaceId;
+  }
+  return null;
+}
+
+/**
+ * New workspace's route when a host tab may be active. The highlighted host wins over the open
+ * workspace's host: on the same host nothing changes (the open workspace's project); on another
+ * host the new workspace starts in the project of that host's most recent workspace, or with no
+ * preset project when the host has none.
+ */
+export function resolveOpenNewWorkspaceRouteForHostTab(input: {
+  sessionState: ReturnType<typeof useSessionStore.getState>;
+  activeServerId: string | null;
+  activeWorkspaceId: string | null;
+  hostTab: string | null;
+  recent: readonly ActiveWorkspaceSelection[];
+}) {
+  const { sessionState, activeServerId, activeWorkspaceId, hostTab } = input;
+  if (!hostTab || hostTab === activeServerId) {
+    return resolveOpenNewWorkspaceRoute(sessionState, activeServerId, activeWorkspaceId);
+  }
+  return resolveOpenNewWorkspaceRoute(
+    sessionState,
+    hostTab,
+    findRecentWorkspaceOnHost(sessionState, hostTab, input.recent),
+  );
+}
+
+/** The active host tab, when it names a host that is still registered. */
+export function getRegisteredActiveHostTab(): string | null {
+  const hostTab = getActiveHostTab();
+  if (!hostTab) return null;
+  const registered = getHostRuntimeStore()
+    .getHosts()
+    .some((host) => host.serverId === hostTab);
+  return registered ? hostTab : null;
+}
+
+/** New workspace's route for the current moment: active host tab, open workspace, MRU. */
+export function resolveCurrentNewWorkspaceRoute(
+  activeServerId: string | null,
+  activeWorkspaceId: string | null,
+) {
+  return resolveOpenNewWorkspaceRouteForHostTab({
+    sessionState: useSessionStore.getState(),
+    activeServerId,
+    activeWorkspaceId,
+    hostTab: getRegisteredActiveHostTab(),
+    recent: workspaceMruStore.getOrder(),
+  });
+}
+
+/**
+ * Opens New workspace on the highlighted host tab when there is one; otherwise in the active
+ * workspace's project when its host can make another one, or with no project when the active
+ * workspace has none.
  */
 export function useOpenNewWorkspace(onBeforeNavigate?: () => void): () => void {
   const activeWorkspaceSelection = useActiveWorkspaceSelection();
@@ -98,12 +168,6 @@ export function useOpenNewWorkspace(onBeforeNavigate?: () => void): () => void {
 
   return useCallback(() => {
     onBeforeNavigate?.();
-    router.navigate(
-      resolveOpenNewWorkspaceRoute(
-        useSessionStore.getState(),
-        activeWorkspaceServerId,
-        activeWorkspaceId,
-      ),
-    );
+    router.navigate(resolveCurrentNewWorkspaceRoute(activeWorkspaceServerId, activeWorkspaceId));
   }, [activeWorkspaceId, activeWorkspaceServerId, onBeforeNavigate]);
 }
