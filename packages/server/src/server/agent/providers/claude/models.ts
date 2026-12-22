@@ -1,9 +1,12 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
+import type { ModelInfo } from "@anthropic-ai/claude-agent-sdk";
 import type { Logger } from "pino";
 
 import type { AgentModelDefinition } from "../../agent-sdk-types.js";
 import {
+  CLAUDE_EFFORT_LABELS,
+  isClaudeManifestModelId,
   getClaudeCustomModelThinkingOptions,
   getClaudeManifestModels,
   normalizeClaudeManifestModelId,
@@ -57,20 +60,57 @@ export function getClaudeContextWindowMaxTokens(
   return findClaudeModel(modelId)?.contextWindowMaxTokens;
 }
 
+function buildDiscoveredCatalog(
+  claudeCodeVersion: string | undefined,
+  advertisedModels: readonly ModelInfo[],
+): AgentModelDefinition[] {
+  const discovered = new Map<string, ModelInfo>();
+  let defaultId: string | undefined;
+  for (const row of advertisedModels) {
+    const wireId = row.resolvedModel?.trim() || row.value.trim();
+    if (!wireId || wireId === "default") continue;
+    const id = normalizeClaudeRuntimeModelId(wireId) ?? wireId;
+    if (row.value === "default") defaultId = id;
+    // The default row can repeat a named model with a generic picker label.
+    if (!discovered.has(id) || row.value !== "default") discovered.set(id, row);
+  }
+
+  const models = getClaudeManifestModels(claudeCodeVersion, new Set(discovered.keys()));
+  for (const [id, row] of discovered) {
+    // Known entries already went through the manifest's CLI version gates.
+    if (isClaudeManifestModelId(id)) continue;
+    models.push({
+      provider: "claude",
+      id,
+      label: row.value === "default" ? id : row.displayName || id,
+      description: row.description,
+      thinkingOptions:
+        row.supportsEffort === false
+          ? undefined
+          : row.supportedEffortLevels?.map((level) => ({
+              id: level,
+              label: CLAUDE_EFFORT_LABELS[level] ?? level,
+            })),
+    });
+  }
+  const discoveredDefault = models.find((model) => model.id === defaultId);
+  if (discoveredDefault) {
+    for (const model of models) delete model.isDefault;
+    discoveredDefault.isDefault = true;
+    delete discoveredDefault.legacy;
+  }
+
+  return models;
+}
+
 export async function getClaudeModelsWithSettings(
   logger: Logger,
   configDir: string,
   claudeCodeVersion?: string,
-  discoveredModelIds: ReadonlySet<string> = new Set(),
+  advertisedModels: readonly ModelInfo[] = [],
 ): Promise<AgentModelDefinition[]> {
-  const hardcodedModels = getClaudeManifestModels(claudeCodeVersion, discoveredModelIds);
+  const models = buildDiscoveredCatalog(claudeCodeVersion, advertisedModels);
   const settingsModels = await readClaudeSettingsModels(logger, configDir);
-  if (settingsModels.length === 0) {
-    return hardcodedModels;
-  }
-
-  const models = [...hardcodedModels];
-
   for (const model of settingsModels) {
     const existingIndex = models.findIndex((candidate) => candidate.id === model.id);
     if (existingIndex !== -1) {

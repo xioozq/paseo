@@ -24,7 +24,7 @@ const CLAUDE_EFFORT_LEVELS = {
   xhigh: ["low", "medium", "high", "xhigh", "max"],
 } as const satisfies Record<string, readonly ClaudeEffortLevel[]>;
 
-const CLAUDE_EFFORT_LABELS = {
+export const CLAUDE_EFFORT_LABELS = {
   low: "Low",
   medium: "Medium",
   high: "High",
@@ -496,16 +496,15 @@ export function normalizeClaudeRuntimeModelId(value: string | null | undefined):
   const runtimeMatch = trimmed.match(
     /claude[-_ ](mythos|fable|opus|sonnet|haiku)[-_ ]+(\d+)[-.](\d+)(\[1m\])?/i,
   );
-  if (runtimeMatch) {
-    const normalizedModelId = normalizeMajorMinorClaudeModelId(
+  // An eight-digit segment dates the major release. Any other minor version
+  // must match in full, even when a manifest entry exists for its major.
+  if (runtimeMatch && runtimeMatch[3].length !== 8) {
+    return normalizeMajorMinorClaudeModelId(
       runtimeMatch[1],
       runtimeMatch[2],
       runtimeMatch[3],
       trimmed.toLowerCase().includes("[1m]"),
     );
-    if (normalizedModelId) {
-      return normalizedModelId;
-    }
   }
 
   const singleSegmentMatch = trimmed.match(
