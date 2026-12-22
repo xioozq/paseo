@@ -285,6 +285,44 @@ describe("getClaudeModels", () => {
 });
 
 describe("ClaudeAgentClient.fetchCatalog", () => {
+  it("lists newly discovered models by their wire ID without confusing releases or duplicating aliases", async () => {
+    const configDir = await createClaudeConfigDir({ model: "opus" });
+    const id = "claude-opus-5-99";
+    const client = new ClaudeAgentClient({
+      logger: createTestLogger(),
+      resolveVersion: async () => "2.1.321",
+      runtimeSettings: { env: { CLAUDE_CONFIG_DIR: configDir } },
+      discoverModels: async () => [
+        { value: "default", resolvedModel: id, displayName: "Default", description: "" },
+        {
+          value: "opus",
+          resolvedModel: id,
+          displayName: "Opus 5.99",
+          description: "New release",
+          supportedEffortLevels: ["low", "high"],
+        },
+        { value: "custom-wire-id", displayName: "Another model", description: "" },
+      ],
+    });
+    const { models } = await client.fetchCatalog({ scope: "global", force: true });
+    expect(models.filter((model) => model.id === id)).toEqual([
+      expect.objectContaining({
+        label: "Opus 5.99",
+        description: "New release",
+        isDefault: true,
+        thinkingOptions: [
+          { id: "low", label: "Low" },
+          { id: "high", label: "High" },
+        ],
+      }),
+    ]);
+    expect(models.filter((model) => model.isDefault).map((model) => model.id)).toEqual([id]);
+    expect(models.map((model) => model.id)).toEqual(
+      expect.arrayContaining(["opus", "claude-opus-5", "custom-wire-id"]),
+    );
+    expect(normalizeClaudeRuntimeModelId(id)).toBeNull();
+  });
+
   it.each([
     { value: "mythos", resolvedModel: "claude-mythos-5-1", expected: true },
     { value: "claude-mythos-5-1", expected: true },
