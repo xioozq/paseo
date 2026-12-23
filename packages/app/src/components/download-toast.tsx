@@ -8,14 +8,14 @@ import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import Check from "lucide-react-native/icons/check";
 import X from "lucide-react-native/icons/x";
 import XCircle from "lucide-react-native/icons/circle-x";
-import { useDownloadStore, formatSpeed, formatEta, type Download } from "@/stores/download-store";
+import { useDownloadStore, formatDownloadProgress, type Download } from "@/stores/download-store";
 
 const AUTO_DISMISS_DELAY = 3000;
 
 function getDownloadStatusText(download: Download, t: TFunction): string {
   if (download.status === "downloading") {
     if (download.progress) {
-      return `${Math.round(download.progress.percent * 100)}% · ${formatSpeed(download.progress.speed)} · ${formatEta(download.progress.eta)}`;
+      return formatDownloadProgress(download.progress);
     }
     return t("common.states.starting");
   }
@@ -85,11 +85,13 @@ export function DownloadToast() {
             {activeDownload.fileName}
           </Text>
           <Text style={styles.status}>{getDownloadStatusText(activeDownload, t)}</Text>
-          {activeDownload.status === "downloading" && activeDownload.progress && (
-            <View style={styles.progressBar}>
-              <ProgressFill percent={activeDownload.progress.percent} />
-            </View>
-          )}
+          {activeDownload.status === "downloading" &&
+            activeDownload.progress &&
+            activeDownload.progress.percent !== null && (
+              <View style={styles.progressBar}>
+                <ProgressFill percent={activeDownload.progress.percent} />
+              </View>
+            )}
         </View>
         {activeDownload.status !== "downloading" && (
           <Pressable onPress={handleDismiss} hitSlop={8} style={styles.dismiss}>
@@ -141,7 +143,7 @@ const styles = StyleSheet.create((theme) => ({
   },
   progressBar: {
     height: 3,
-    backgroundColor: theme.colors.surface2,
+    backgroundColor: theme.colors.border,
     borderRadius: theme.borderRadius.full,
     marginTop: theme.spacing[1],
     overflow: "hidden",

@@ -4437,6 +4437,53 @@ test("readFile resolves from binary file frames when the daemon supports them", 
   expect(new TextDecoder().decode(result.bytes)).toBe("hello");
 });
 
+test("readFile reports progress as binary file chunks arrive", async () => {
+  const { mock, client } = await connectFileClient("clsk_file_progress");
+  const progress: Array<{ receivedBytes: number; totalBytes: number }> = [];
+
+  const responsePromise = client.readFile(
+    "/tmp/project",
+    "clip.mp4",
+    "req-progress",
+    undefined,
+    undefined,
+    (update) => progress.push(update),
+  );
+
+  mock.triggerMessage(
+    encodeFileTransferFrame({
+      opcode: FileTransferOpcode.FileBegin,
+      requestId: "req-progress",
+      metadata: {
+        mime: "video/mp4",
+        size: 6,
+        encoding: "binary",
+        modifiedAt: "2026-05-02T00:00:00.000Z",
+      },
+    }),
+  );
+  for (const part of ["abc", "def"]) {
+    mock.triggerMessage(
+      encodeFileTransferFrame({
+        opcode: FileTransferOpcode.FileChunk,
+        requestId: "req-progress",
+        payload: new TextEncoder().encode(part),
+      }),
+    );
+  }
+  mock.triggerMessage(
+    encodeFileTransferFrame({ opcode: FileTransferOpcode.FileEnd, requestId: "req-progress" }),
+  );
+
+  const result = await responsePromise;
+  expect(new TextDecoder().decode(result.bytes)).toBe("abcdef");
+  expect(progress).toEqual([
+    { receivedBytes: 0, totalBytes: 6 },
+    { receivedBytes: 3, totalBytes: 6 },
+    { receivedBytes: 6, totalBytes: 6 },
+  ]);
+});
+
 test("readFileConditional sends ifRevision and handles notModified without binary bytes", async () => {
   const { mock, client } = await connectFileClient("clsk_file_cond_hit");
 

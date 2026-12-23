@@ -6,14 +6,23 @@ import type { HostProfile } from "@/types/host-connection";
 import { buildDaemonWebSocketUrl } from "@/utils/daemon-endpoints";
 import { isWeb } from "@/constants/platform";
 import { i18n } from "@/i18n/i18next";
+import { formatFileSize } from "@/utils/format-file-size";
 
-interface DownloadProgress {
-  percent: number;
+export interface DownloadProgress {
+  /** `null` when the total size is unknown. */
+  percent: number | null;
   bytesWritten: number;
-  totalBytes: number;
+  totalBytes: number | null;
   speed: number;
-  eta: number;
+  eta: number | null;
 }
+
+export interface SessionReadProgress {
+  receivedBytes: number;
+  totalBytes: number;
+}
+
+const PROGRESS_UPDATE_INTERVAL_MS = 200;
 
 // The session path holds the file in memory two to three times over (client chunks, the
 // concatenated result, then the Blob or native write). Lift once the client streams chunks to disk.
@@ -56,7 +65,11 @@ interface DownloadState {
       error: string | null;
     }>;
     /** Reads the whole file over the session socket; used when no direct HTTP endpoint is active. */
-    readFile: (path: string, maxBytes: number) => Promise<{ bytes: Uint8Array; size: number }>;
+    readFile: (
+      path: string,
+      maxBytes: number,
+      onProgress?: (progress: SessionReadProgress) => void,
+    ) => Promise<{ bytes: Uint8Array; size: number }>;
     saveFile?: typeof saveDownloadedBytes;
     fetchFile?: typeof fetch;
   }) => Promise<void>;
@@ -122,7 +135,12 @@ export const useDownloadStore = create<DownloadState>()((set, get) => ({
             i18n.t("composer.errors.fileTooLarge", { fileName: resolvedFileName, size: "64 MB" }),
           );
         }
-        const { bytes, size } = await readFile(path, MAX_SESSION_DOWNLOAD_BYTES);
+        const reportProgress = createProgressReporter((progress) =>
+          get().updateProgress(id, progress),
+        );
+        const { bytes, size } = await readFile(path, MAX_SESSION_DOWNLOAD_BYTES, (progress) =>
+          reportProgress(progress.receivedBytes, progress.totalBytes),
+        );
         // A daemon without a binary channel answers `encoding: "none"` for a binary file: no
         // content, real size. Never save that as a complete download.
         if (bytes.byteLength !== size) {
@@ -154,7 +172,9 @@ export const useDownloadStore = create<DownloadState>()((set, get) => ({
         return;
       }
 
-      const downloadStartTime = Date.now();
+      const reportProgress = createProgressReporter((progress) =>
+        get().updateProgress(id, progress),
+      );
       const targetFile = resolveDownloadTargetFile(resolvedFileName);
       const downloadResumable = LegacyFileSystem.createDownloadResumable(
         downloadUrl,
@@ -163,26 +183,11 @@ export const useDownloadStore = create<DownloadState>()((set, get) => ({
           ? { headers: { Authorization: downloadTarget.authHeader } }
           : undefined,
         (data) => {
-          const now = Date.now();
-          const { totalBytesWritten, totalBytesExpectedToWrite } = data;
-
-          if (totalBytesExpectedToWrite <= 0) {
-            return;
-          }
-
-          const percent = totalBytesWritten / totalBytesExpectedToWrite;
-          const elapsed = (now - downloadStartTime) / 1000;
-          const speed = elapsed > 0 ? totalBytesWritten / elapsed : 0;
-          const remaining = totalBytesExpectedToWrite - totalBytesWritten;
-          const eta = speed > 0 ? remaining / speed : 0;
-
-          get().updateProgress(id, {
-            percent,
-            bytesWritten: totalBytesWritten,
-            totalBytes: totalBytesExpectedToWrite,
-            speed,
-            eta,
-          });
+          // Without a Content-Length the total is unknown (-1): still report bytes received.
+          reportProgress(
+            data.totalBytesWritten,
+            data.totalBytesExpectedToWrite > 0 ? data.totalBytesExpectedToWrite : null,
+          );
         },
       );
 
@@ -262,6 +267,40 @@ export const useDownloadStore = create<DownloadState>()((set, get) => ({
     });
   },
 }));
+
+/**
+ * Turns raw byte counts into progress updates with speed and ETA. Updates are throttled so a
+ * stream of small chunks does not re-render the toast for every chunk; the final byte count
+ * always goes through.
+ */
+export function createProgressReporter(
+  onProgress: (progress: DownloadProgress) => void,
+  now: () => number = Date.now,
+): (bytesWritten: number, totalBytes: number | null) => void {
+  const startedAt = now();
+  let lastReportedAt: number | null = null;
+  return (bytesWritten, totalBytes) => {
+    const current = now();
+    const finished = totalBytes !== null && bytesWritten >= totalBytes;
+    if (
+      !finished &&
+      lastReportedAt !== null &&
+      current - lastReportedAt < PROGRESS_UPDATE_INTERVAL_MS
+    ) {
+      return;
+    }
+    lastReportedAt = current;
+    const elapsed = (current - startedAt) / 1000;
+    const speed = elapsed > 0 ? bytesWritten / elapsed : 0;
+    const knownTotal = totalBytes !== null && totalBytes > 0 ? totalBytes : null;
+    const percent = knownTotal === null ? null : Math.min(1, bytesWritten / knownTotal);
+    let eta: number | null = null;
+    if (knownTotal !== null && speed > 0) {
+      eta = Math.max(0, knownTotal - bytesWritten) / speed;
+    }
+    onProgress({ percent, bytesWritten, totalBytes: knownTotal, speed, eta });
+  };
+}
 
 function findMostRecentDownloadId(downloads: Map<string, Download>): string | null {
   let mostRecent: Download | null = null;
@@ -448,6 +487,22 @@ function splitFileName(fileName: string): { base: string; ext: string } {
     base: fileName.slice(0, lastDot),
     ext: fileName.slice(lastDot),
   };
+}
+
+export function formatDownloadProgress(progress: DownloadProgress): string {
+  const speed = formatSpeed(progress.speed);
+  if (progress.percent === null || progress.totalBytes === null) {
+    return `${formatFileSize(progress.bytesWritten)} · ${speed}`;
+  }
+  const parts = [
+    `${Math.round(progress.percent * 100)}%`,
+    `${formatFileSize(progress.bytesWritten)} / ${formatFileSize(progress.totalBytes)}`,
+    speed,
+  ];
+  if (progress.eta !== null) {
+    parts.push(formatEta(progress.eta));
+  }
+  return parts.join(" · ");
 }
 
 export function formatSpeed(bytesPerSecond: number): string {

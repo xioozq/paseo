@@ -1321,10 +1321,16 @@ interface CorrelatedResponseIdentity {
   responseType?: string;
 }
 
+export interface FileReadProgress {
+  receivedBytes: number;
+  totalBytes: number;
+}
+
 interface PendingBinaryFileRead {
   cwd: string;
   path: string;
   maxBytes?: number;
+  onProgress?: (progress: FileReadProgress) => void;
 }
 
 interface BinaryFileTransferState extends PendingBinaryFileRead {
@@ -1337,6 +1343,7 @@ interface BinaryFileTransferState extends PendingBinaryFileRead {
   modifiedAt: string;
   revision?: string;
   chunks: Uint8Array[];
+  receivedBytes: number;
 }
 
 type RpcWaitResult<T> = { kind: "ok"; value: T } | { kind: "error"; error: DaemonRpcError };
@@ -1568,6 +1575,21 @@ function binaryFileKind(mime: string, encoding: string): FileReadResult["kind"] 
     return "text";
   }
   return "binary";
+}
+
+function notifyFileReadProgress(
+  onProgress: ((progress: FileReadProgress) => void) | undefined,
+  receivedBytes: number,
+  totalBytes: number,
+): void {
+  if (!onProgress) {
+    return;
+  }
+  try {
+    onProgress({ receivedBytes, totalBytes });
+  } catch {
+    // A failing progress listener must not break the transfer.
+  }
 }
 
 function concatByteChunks(chunks: Uint8Array[], size: number): Uint8Array {
@@ -6530,6 +6552,8 @@ export class DaemonClientCore {
       requestId?: string;
       maxBytes?: number;
       timeout?: number;
+      /** Called as binary chunks arrive. Not called for daemons that answer inline. */
+      onProgress?: (progress: FileReadProgress) => void;
     },
   ): Promise<ConditionalFileReadResult> {
     const resolvedRequestId = this.createRequestId(options?.requestId);
@@ -6537,6 +6561,7 @@ export class DaemonClientCore {
       cwd,
       path,
       maxBytes: options?.maxBytes,
+      onProgress: options?.onProgress,
     });
     try {
       const payload = await this.requestFileExplorer(
@@ -6581,11 +6606,13 @@ export class DaemonClientCore {
     requestId?: string,
     maxBytes?: number,
     timeout?: number,
+    onProgress?: (progress: FileReadProgress) => void,
   ): Promise<FileReadResult> {
     const result = await this.readFileConditional(cwd, path, {
       requestId,
       maxBytes,
       timeout,
+      onProgress,
     });
     if (result.status !== "modified") {
       throw new Error("File unavailable.");
@@ -8956,7 +8983,9 @@ export class DaemonClientCore {
         modifiedAt: frame.metadata.modifiedAt,
         revision: frame.metadata.revision,
         chunks: [],
+        receivedBytes: 0,
       });
+      notifyFileReadProgress(pending.onProgress, 0, frame.metadata.size);
       return;
     }
 
@@ -8972,6 +9001,8 @@ export class DaemonClientCore {
         return;
       }
       transfer.chunks.push(frame.payload);
+      transfer.receivedBytes += frame.payload.byteLength;
+      notifyFileReadProgress(transfer.onProgress, transfer.receivedBytes, transfer.size);
       return;
     }
 
@@ -8993,7 +9024,7 @@ export class DaemonClientCore {
       return;
     }
 
-    const received = transfer.chunks.reduce((total, chunk) => total + chunk.byteLength, 0);
+    const received = transfer.receivedBytes;
     if (received !== transfer.size) {
       this.activeBinaryFileTransfers.delete(frame.requestId);
       this.rejectWaitersForRequestId(

@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { getHostRuntimeStore, useHosts } from "@/runtime/host-runtime";
-import { useDownloadStore } from "@/stores/download-store";
+import { useDownloadStore, type SessionReadProgress } from "@/stores/download-store";
 import { useSessionStore } from "@/stores/session-store";
 
 interface UseFileDownloadParams {
@@ -51,7 +51,12 @@ export function useFileDownload({
     [client, normalizedWorkspaceRoot, t],
   );
   const requestFileBytes = useCallback(
-    async (path: string, maxBytes: number, root: string | null = normalizedWorkspaceRoot) => {
+    async (
+      path: string,
+      maxBytes: number,
+      onProgress: ((progress: SessionReadProgress) => void) | undefined,
+      root: string | null = normalizedWorkspaceRoot,
+    ) => {
       if (!root) {
         throw new Error(t("workspace.fileExplorer.states.unavailable"));
       }
@@ -60,7 +65,7 @@ export function useFileDownload({
       }
       // No request timeout: a large file over a slow relay legitimately takes longer than the
       // 60 s default, and a dead connection still rejects on disconnect.
-      return client.readFile(root, path, undefined, maxBytes, 0);
+      return client.readFile(root, path, undefined, maxBytes, 0, onProgress);
     },
     [client, normalizedWorkspaceRoot, t],
   );
@@ -79,7 +84,8 @@ export function useFileDownload({
         daemonProfile,
         activeConnectionId: getHostRuntimeStore().getSnapshot(serverId)?.activeConnectionId ?? null,
         requestFileDownloadToken: (targetPath) => requestFileDownloadToken(targetPath, cwd),
-        readFile: (targetPath, maxBytes) => requestFileBytes(targetPath, maxBytes, cwd),
+        readFile: (targetPath, maxBytes, onProgress) =>
+          requestFileBytes(targetPath, maxBytes, onProgress, cwd),
       });
     },
     [

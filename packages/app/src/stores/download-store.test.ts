@@ -3,7 +3,10 @@ import { defaultHostAppearance } from "@/hosts/appearance";
 import { i18n } from "@/i18n/i18next";
 import {
   MAX_SESSION_DOWNLOAD_BYTES,
+  createProgressReporter,
+  formatDownloadProgress,
   useDownloadStore,
+  type DownloadProgress,
   type Download,
   type DownloadedBytes,
 } from "@/stores/download-store";
@@ -314,5 +317,97 @@ describe("download store transport selection", () => {
       message: "File transfer incomplete: expected 6 bytes, received 0.",
     });
     expect(saver.savedFiles).toEqual([]);
+  });
+});
+
+describe("download progress", () => {
+  beforeEach(() => {
+    useDownloadStore.setState({ downloads: new Map(), activeDownloadId: null });
+  });
+
+  it("shows session read progress on the active download while the file arrives", async () => {
+    const MB = 1024 * 1024;
+    let progressWhileReading: DownloadProgress | undefined;
+    await useDownloadStore.getState().startDownload({
+      serverId: "srv_remote",
+      scopeId: "workspace-1",
+      fileName: FILE_NAME,
+      path: FILE_PATH,
+      daemonProfile: profileWith([relayConnection]),
+      activeConnectionId: relayConnection.id,
+      requestFileDownloadToken: createTokenRequest().request,
+      readFile: async (_path, _maxBytes, onProgress) => {
+        onProgress?.({ receivedBytes: 0, totalBytes: 4 * MB });
+        onProgress?.({ receivedBytes: 4 * MB, totalBytes: 4 * MB });
+        const { activeDownloadId, downloads } = useDownloadStore.getState();
+        progressWhileReading = activeDownloadId
+          ? downloads.get(activeDownloadId)?.progress
+          : undefined;
+        return { bytes: FILE_BYTES, size: FILE_BYTES.byteLength };
+      },
+      saveFile: createFileSaver().save,
+    });
+
+    expect(progressWhileReading).toMatchObject({
+      percent: 1,
+      bytesWritten: 4 * MB,
+      totalBytes: 4 * MB,
+    });
+  });
+
+  it("throttles updates but always reports the last byte", () => {
+    let clock = 1_000;
+    const reports: DownloadProgress[] = [];
+    const report = createProgressReporter(
+      (progress) => reports.push(progress),
+      () => clock,
+    );
+
+    report(0, 1000);
+    clock += 50;
+    report(100, 1000);
+    clock += 200;
+    report(500, 1000);
+    clock += 10;
+    report(1000, 1000);
+
+    expect(reports.map((progress) => progress.bytesWritten)).toEqual([0, 500, 1000]);
+    expect(reports[1]).toMatchObject({ percent: 0.5, totalBytes: 1000, speed: 2000, eta: 0.25 });
+    expect(reports[2]).toMatchObject({ percent: 1, eta: 0 });
+  });
+
+  it("reports bytes received without a percent when the total is unknown", () => {
+    const reports: DownloadProgress[] = [];
+    const report = createProgressReporter(
+      (progress) => reports.push(progress),
+      () => 0,
+    );
+
+    report(2048, null);
+
+    expect(reports).toEqual([
+      { percent: null, bytesWritten: 2048, totalBytes: null, speed: 0, eta: null },
+    ]);
+  });
+
+  it("formats percent, sizes, speed and time left", () => {
+    expect(
+      formatDownloadProgress({
+        percent: 0.42,
+        bytesWritten: 23.8 * 1024 * 1024,
+        totalBytes: 56.7 * 1024 * 1024,
+        speed: 1.5 * 1024 * 1024,
+        eta: 22,
+      }),
+    ).toBe("42% · 23.8 MB / 56.7 MB · 1.5 MB/s · 22s");
+    expect(
+      formatDownloadProgress({
+        percent: null,
+        bytesWritten: 3 * 1024 * 1024,
+        totalBytes: null,
+        speed: 512,
+        eta: null,
+      }),
+    ).toBe("3.0 MB · 512 B/s");
   });
 });
