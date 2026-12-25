@@ -2116,6 +2116,15 @@ function ComposerContentImpl({
     () => (lightboxMetadata ? { type: "attachment", metadata: lightboxMetadata } : null),
     [lightboxMetadata],
   );
+  const lightboxGallery = useMemo<ImageLightboxSource[]>(
+    () =>
+      selectedAttachments.flatMap((attachment) =>
+        attachment.kind === "image"
+          ? [{ type: "attachment" as const, metadata: attachment.metadata }]
+          : [],
+      ),
+    [selectedAttachments],
+  );
 
   const handleGithubPickerOpenChange = useCallback(
     (open: boolean) => {
@@ -2372,7 +2381,11 @@ function ComposerContentImpl({
           isFullscreen ? animatedStaticStyles.fullscreenContainer : animatedStaticStyles.container
         }
       >
-        <AttachmentLightbox source={lightboxSource} onClose={handleLightboxClose} />
+        <AttachmentLightbox
+          source={lightboxSource}
+          gallery={lightboxGallery}
+          onClose={handleLightboxClose}
+        />
         {/* Input area */}
         <View
           style={inputAreaContainerStyle}

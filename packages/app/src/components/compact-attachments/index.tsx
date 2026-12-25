@@ -98,6 +98,17 @@ export function CompactAttachments({
     [entries],
   );
 
+  // The message's images in order, so the viewer can page from one to the next.
+  const imageGallery = useMemo<ImageLightboxSource[]>(
+    () =>
+      entries.flatMap((entry) =>
+        entry.open?.type === "image"
+          ? [{ type: "attachment" as const, metadata: entry.open.metadata }]
+          : [],
+      ),
+    [entries],
+  );
+
   if (entries.length === 0) return null;
   return (
     <View style={imageEntries.length > 0 && otherEntries.length > 0 ? styles.stack : undefined}>
@@ -135,7 +146,7 @@ export function CompactAttachments({
         anchorRef={lineRef}
         placement={listPlacement}
       />
-      <AttachmentLightbox source={viewedImageSource} onClose={closeViewer} />
+      <AttachmentLightbox source={viewedImageSource} gallery={imageGallery} onClose={closeViewer} />
       <VideoLightbox source={viewedVideo} client={videoClient} onClose={closeVideoViewer} />
     </View>
   );

@@ -6,7 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AttachmentMetadata } from "@/attachments/types";
 import type { AttachmentPreviewUrl } from "@/attachments/use-attachment-preview-url";
 import { CoreRegistriesProvider } from "@/core-actions/testing";
-import { AttachmentLightbox, type ImageLightboxSource } from "./attachment-lightbox";
+import {
+  AttachmentLightbox,
+  resolveLightboxPages,
+  type ImageLightboxSource,
+} from "./attachment-lightbox";
 
 const { theme, imageMetadata, useAttachmentPreviewUrlMock } = vi.hoisted(() => {
   const hoistedTheme = {
@@ -251,5 +255,88 @@ describe("AttachmentLightbox", () => {
     });
 
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  describe("with several images in the message", () => {
+    const gallery: ImageLightboxSource[] = [
+      { type: "uri", uri: "blob:first" },
+      { type: "uri", uri: "blob:second" },
+      { type: "uri", uri: "blob:third" },
+    ];
+    const second = gallery[1]!;
+    const laterImages = gallery.slice(1);
+
+    function shownSource() {
+      return queryByTestId("attachment-lightbox-image")?.getAttribute("data-source");
+    }
+
+    function pressKey(key: string) {
+      act(() => {
+        window.dispatchEvent(new window.KeyboardEvent("keydown", { key }));
+      });
+    }
+
+    it("opens on the pressed image and shows where it sits", () => {
+      render(<AttachmentLightbox source={second} gallery={gallery} onClose={vi.fn()} />);
+
+      expect(shownSource()).toBe("blob:second");
+      expect(queryByTestId("attachment-lightbox-counter")?.textContent).toBe("2 / 3");
+    });
+
+    it("pages with the arrow keys and stops at either end", () => {
+      render(<AttachmentLightbox source={second} gallery={gallery} onClose={vi.fn()} />);
+
+      pressKey("ArrowRight");
+      expect(shownSource()).toBe("blob:third");
+      pressKey("ArrowRight");
+      expect(shownSource()).toBe("blob:third");
+      pressKey("ArrowLeft");
+      pressKey("ArrowLeft");
+      expect(shownSource()).toBe("blob:first");
+      expect(queryByTestId("attachment-lightbox-counter")?.textContent).toBe("1 / 3");
+    });
+
+    it("keeps the image on screen when images before it arrive later", () => {
+      render(<AttachmentLightbox source={second} gallery={laterImages} onClose={vi.fn()} />);
+      pressKey("ArrowRight");
+      expect(shownSource()).toBe("blob:third");
+
+      render(<AttachmentLightbox source={second} gallery={gallery} onClose={vi.fn()} />);
+
+      expect(shownSource()).toBe("blob:third");
+      expect(queryByTestId("attachment-lightbox-counter")?.textContent).toBe("3 / 3");
+    });
+
+    it("shows only the pressed image when it is not among them", () => {
+      render(
+        <AttachmentLightbox source={assistantImageSource} gallery={gallery} onClose={vi.fn()} />,
+      );
+
+      expect(shownSource()).toBe("blob:assistant-image");
+      expect(queryByTestId("attachment-lightbox-counter")).toBeNull();
+    });
+  });
+});
+
+describe("resolveLightboxPages", () => {
+  it("matches attachments by id", () => {
+    const other: ImageLightboxSource = {
+      type: "attachment",
+      metadata: { ...imageMetadata, id: "img-0" },
+    };
+    const sameImage: ImageLightboxSource = { type: "attachment", metadata: { ...imageMetadata } };
+
+    expect(resolveLightboxPages(attachmentSource, [other, sameImage])).toEqual({
+      pages: [other, sameImage],
+      start: 1,
+    });
+  });
+
+  it("shows the source alone without a gallery of several", () => {
+    expect(resolveLightboxPages(attachmentSource, [attachmentSource])).toEqual({
+      pages: [attachmentSource],
+      start: 0,
+    });
+    expect(resolveLightboxPages(null, undefined)).toEqual({ pages: [], start: 0 });
   });
 });

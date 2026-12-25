@@ -277,7 +277,7 @@ const MarkdownPart = memo(function MarkdownPart({
     if (!streaming || preStabilized) return text;
     return (stabilizerRef.current ??= createStreamingMarkdownStabilizer()).stabilize(text);
   }, [streaming, preStabilized, text]);
-  const { markdown, imageSources, linkRecognition, linkSource } = useMarkdownSource(
+  const { markdown, imageSources, readyImageUrls, linkRecognition, linkSource } = useMarkdownSource(
     stabilizedText,
     resolveHostImageContext(destinations, imageContext, environment),
     {
@@ -342,6 +342,10 @@ const MarkdownPart = memo(function MarkdownPart({
     if (url !== PENDING_MARKDOWN_IMAGE) setImage({ type: "uri", uri: url });
   });
   const closeImage = useStableEvent(() => setImage(null));
+  const imageGallery = useMemo<ImageLightboxSource[]>(
+    () => readyImageUrls.map((uri) => ({ type: "uri", uri })),
+    [readyImageUrls],
+  );
   const isCompactLayout = useIsCompactFormFactor();
   const segments = useMemo(
     () =>
@@ -377,7 +381,9 @@ const MarkdownPart = memo(function MarkdownPart({
           )}
         </MarkdownBlockStack>
       </LinkMenu>
-      {image ? <AttachmentLightbox source={image} onClose={closeImage} /> : null}
+      {image ? (
+        <AttachmentLightbox source={image} gallery={imageGallery} onClose={closeImage} />
+      ) : null}
     </MarkdownStreamingContext.Provider>
   );
 });

@@ -210,10 +210,19 @@ export function useMarkdownSource(
     sources.filter((_source, index) => statuses[index] === "unavailable"),
   );
   const pendingImages = new Set(sources.filter((_source, index) => statuses[index] === "pending"));
+  // The images that show, in the order they appear, for a viewer that pages through them.
+  const readyUrlsSignature = displayUrls
+    .filter((url, index) => url !== undefined && statuses[index] === "ready")
+    .join("\n");
+  const readyImageUrls = useMemo(
+    () => (readyUrlsSignature ? [...new Set(readyUrlsSignature.split("\n"))] : []),
+    [readyUrlsSignature],
+  );
   return {
     markdown: prepared.render(resolved, unavailableImages, pendingImages),
     linkRecognition: prepared.linkRecognition,
     linkSource: prepared.linkSource,
     imageSources: Object.fromEntries([...resolved].map(([source, url]) => [url, source])),
+    readyImageUrls,
   };
 }

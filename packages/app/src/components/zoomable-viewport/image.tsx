@@ -5,6 +5,7 @@ import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import type { ViewportFitOptions, ViewportSize } from "./geometry";
 import { measureImage } from "./image-size";
 import { ZoomableViewport } from "./index";
+import type { ViewportPaging } from "./paging";
 import type { ZoomableViewportAction } from "./types";
 
 // Expo Image draws SVG as well as raster images; React Native's Image cannot draw SVG on native.
@@ -20,6 +21,8 @@ interface ZoomableImageProps {
   minScale?: number;
   onError?: () => void;
   onPressOutsideContent?: () => void;
+  onPress?: () => void;
+  paging?: ViewportPaging;
   style?: StyleProp<ViewStyle>;
   testID?: string;
   wheelActivation?: "always" | "modifier";
@@ -35,6 +38,8 @@ export function ZoomableImage({
   minScale = 1,
   onError,
   onPressOutsideContent,
+  onPress,
+  paging,
   style,
   testID = "zoomable-image",
   wheelActivation = "always",
@@ -77,6 +82,8 @@ export function ZoomableImage({
       maxScale={maxScale}
       minScale={minScale}
       onPressOutsideContent={onPressOutsideContent}
+      onPress={onPress}
+      paging={paging}
       style={[style, paintedUri !== uri && styles.loading]}
       testID={testID}
       wheelActivation={wheelActivation}

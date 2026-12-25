@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { View, type LayoutChangeEvent } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
-import Animated, { runOnJS, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
+import Animated, {
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
 import {
   FIT_TRANSFORM,
@@ -10,12 +15,21 @@ import {
   isPointInsideTransformedContent,
   zoomContentAtPoint,
   type ViewportSize,
+  type ViewportTransform,
 } from "./geometry";
+import { pagingDragOffset, pagingSettleDelta } from "./paging";
 import { ViewportToolbar } from "./toolbar";
 import type { ZoomableViewportProps } from "./types";
 
 const DEFAULT_MAX_SCALE = 8;
 const DEFAULT_MIN_SCALE = 0.25;
+/** Where a double tap zooms the fitted content to, around the tapped point. */
+const DOUBLE_TAP_SCALE = 2.5;
+/** The longest gap between the two taps of a double tap; a single tap waits this long. */
+const DOUBLE_TAP_DELAY_MS = 250;
+const ZOOM_ANIMATION = { duration: 220 };
+const PAGE_TURN_ANIMATION = { duration: 220 };
+const SCALE_EPSILON = 0.01;
 
 export function ZoomableViewport({
   contentSize,
@@ -26,6 +40,8 @@ export function ZoomableViewport({
   maxScale = DEFAULT_MAX_SCALE,
   minScale = DEFAULT_MIN_SCALE,
   onPressOutsideContent,
+  onPress,
+  paging,
   style,
   testID,
 }: ZoomableViewportProps) {
@@ -41,6 +57,14 @@ export function ZoomableViewport({
   const pinchFocalY = useSharedValue(0);
   const pinchReady = useSharedValue(false);
   const pinchTouchCount = useSharedValue(0);
+  // Whether the current one-finger drag turns the page instead of moving the content, and where
+  // the strip of pages sat when it began (a turn still settling can be caught mid-way).
+  const pagingPan = useSharedValue(false);
+  const pageStartOffset = useSharedValue(0);
+  const pageIndex = paging?.index;
+  const pageOffset = paging?.offset;
+  const pageCount = paging?.count ?? 0;
+  const onPageChange = paging?.onIndexChange;
   const fittedContent = useMemo(
     () => (viewport ? fitContentSize(contentSize, viewport, fit) : null),
     [contentSize, fit, viewport],
@@ -62,15 +86,65 @@ export function ZoomableViewport({
         .onBegin(() => {
           startX.value = translateX.value;
           startY.value = translateY.value;
+          // Content at its fitted scale has nowhere to pan, so the drag turns the page instead.
+          pagingPan.value =
+            pageOffset !== undefined && pageCount > 1 && scale.value <= minScale + SCALE_EPSILON;
+          if (pageOffset) pageStartOffset.value = pageOffset.value;
         })
         .onUpdate((event) => {
+          if (pagingPan.value) {
+            if (!pageIndex || !pageOffset || !viewport) return;
+            pageOffset.value = pagingDragOffset(
+              pageStartOffset.value + event.translationX,
+              pageIndex.value,
+              pageCount,
+              viewport.width,
+            );
+            return;
+          }
           if (!fittedContent || !viewport || scale.value <= minScale) return;
           const maxX = Math.max(0, (fittedContent.width * scale.value - viewport.width) / 2);
           const maxY = Math.max(0, (fittedContent.height * scale.value - viewport.height) / 2);
           translateX.value = Math.min(maxX, Math.max(-maxX, startX.value + event.translationX));
           translateY.value = Math.min(maxY, Math.max(-maxY, startY.value + event.translationY));
+        })
+        .onEnd((event) => {
+          if (!pagingPan.value || !pageIndex || !pageOffset || !viewport) return;
+          const delta = pagingSettleDelta(
+            pageStartOffset.value + event.translationX,
+            event.velocityX,
+            pageIndex.value,
+            pageCount,
+            viewport.width,
+          );
+          pageOffset.value = withTiming(-delta * viewport.width, PAGE_TURN_ANIMATION, (done) => {
+            if (!done || delta === 0) return;
+            const next = pageIndex.value + delta;
+            // Move the strip's origin and clear the drag in the same frame, so it does not jump.
+            pageIndex.value = next;
+            pageOffset.value = 0;
+            if (onPageChange) runOnJS(onPageChange)(next);
+          });
+        })
+        .onFinalize(() => {
+          pagingPan.value = false;
         }),
-    [fittedContent, minScale, scale, startX, startY, translateX, translateY, viewport],
+    [
+      fittedContent,
+      minScale,
+      onPageChange,
+      pageCount,
+      pageIndex,
+      pageOffset,
+      pageStartOffset,
+      pagingPan,
+      scale,
+      startX,
+      startY,
+      translateX,
+      translateY,
+      viewport,
+    ],
   );
 
   const pinchGesture = useMemo(
@@ -133,21 +207,61 @@ export function ZoomableViewport({
       viewport,
     ],
   );
+  const animateTo = useCallback(
+    (next: ViewportTransform) => {
+      scale.value = withTiming(next.scale, ZOOM_ANIMATION);
+      translateX.value = withTiming(next.x, ZOOM_ANIMATION);
+      translateY.value = withTiming(next.y, ZOOM_ANIMATION);
+      setToolbarScale(next.scale);
+    },
+    [scale, translateX, translateY],
+  );
+  // A double tap on fitted content zooms in around the tapped point; on zoomed or panned
+  // content it goes back to the fitted view.
+  const toggleZoomAt = useCallback(
+    (x: number, y: number) => {
+      if (!fittedContent || !viewport) return;
+      const current = { scale: scale.value, x: translateX.value, y: translateY.value };
+      const atFit =
+        Math.abs(current.scale - FIT_TRANSFORM.scale) < SCALE_EPSILON &&
+        Math.abs(current.x) < 1 &&
+        Math.abs(current.y) < 1;
+      animateTo(
+        atFit
+          ? zoomContentAtPoint({
+              transform: current,
+              scale: Math.max(DOUBLE_TAP_SCALE, minScale),
+              focalPoint: { x, y },
+              fittedContent,
+              viewport,
+              limits: { minScale, maxScale },
+            })
+          : FIT_TRANSFORM,
+      );
+    },
+    [animateTo, fittedContent, maxScale, minScale, scale, translateX, translateY, viewport],
+  );
   const doubleTapGesture = useMemo(
     () =>
       Gesture.Tap()
         .numberOfTaps(2)
-        .onEnd((_event, success) => {
-          if (success) runOnJS(reset)();
+        .maxDelay(DOUBLE_TAP_DELAY_MS)
+        .onEnd((event, success) => {
+          if (success) runOnJS(toggleZoomAt)(event.x, event.y);
         }),
-    [reset],
+    [toggleZoomAt],
   );
   const backdropTapGesture = useMemo(
     () =>
       Gesture.Tap()
         .numberOfTaps(1)
         .onEnd((event, success) => {
-          if (!success || !fittedContent || !viewport || !onPressOutsideContent) return;
+          if (!success) return;
+          if (onPress) {
+            runOnJS(onPress)();
+            return;
+          }
+          if (!fittedContent || !viewport || !onPressOutsideContent) return;
           const isInside = isPointInsideTransformedContent({
             point: { x: event.x, y: event.y },
             transform: { scale: scale.value, x: translateX.value, y: translateY.value },
@@ -156,7 +270,7 @@ export function ZoomableViewport({
           });
           if (!isInside) runOnJS(onPressOutsideContent)();
         }),
-    [fittedContent, onPressOutsideContent, scale, translateX, translateY, viewport],
+    [fittedContent, onPress, onPressOutsideContent, scale, translateX, translateY, viewport],
   );
   const tapGesture = useMemo(
     () => Gesture.Exclusive(doubleTapGesture, backdropTapGesture),
